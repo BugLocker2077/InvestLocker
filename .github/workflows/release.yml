@@ -1,0 +1,85 @@
+name: Release & SignPath
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build Tauri app (unsigned artifact for SignPath)
+        run: npm run tauri build -- --bundles msi,nsis
+
+      - name: Upload unsigned Windows installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installers-unsigned
+          path: |
+            src-tauri/target/release/bundle/msi/*.msi
+            src-tauri/target/release/bundle/nsis/*.exe
+
+  # Ative este job assim que sua conta Open Source na SignPath Foundation for aprovada
+  # e os secrets SIGNPATH_API_TOKEN, SIGNPATH_ORGANIZATION_ID e SIGNPATH_PROJECT_SLUG forem configurados no GitHub.
+  sign-and-release:
+    needs: build-windows
+    runs-on: windows-latest
+    steps:
+      - name: Download unsigned installers
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-installers-unsigned
+          path: ./artifacts
+
+      - name: Sign installers with SignPath Foundation (when configured)
+        if: ${{ vars.SIGNPATH_ENABLED == 'true' }}
+        uses: signpath/github-action-submit-signing-request@v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: release-signing
+          github-artifact-id: windows-installers-unsigned
+          wait-for-completion: true
+          output-artifact-directory: ./signed-artifacts
+
+      - name: Prepare final release directory
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path ./release-files | Out-Null
+          if (Test-Path ./signed-artifacts) {
+            Copy-Item ./signed-artifacts/* ./release-files/ -Recurse -Force
+          } else {
+            Copy-Item ./artifacts/* ./release-files/ -Recurse -Force
+          }
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: ./release-files/**/*
