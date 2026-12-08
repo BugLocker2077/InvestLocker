@@ -1241,7 +1241,7 @@ export function SettingsPage({
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                  InvestLocker v0.1.0
+                  InvestLocker v0.1.1
                 </h2>
                 <Badge tone="neutral">AGPL-3.0</Badge>
               </div>

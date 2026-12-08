@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  ArrowUpDown,
   Calculator,
   CheckCircle2,
+  Filter,
   Loader2,
   Pencil,
   Plus,
   RefreshCw,
   Search,
   Trash2,
+  X,
 } from "lucide-react";
 import {
   Cell,
@@ -117,6 +120,10 @@ export function InvestmentsPage({
   const [activeTab, setActiveTab] = useState<TabId>("overview");
   const [contributionInput, setContributionInput] = useState("");
   const [respectCeiling, setRespectCeiling] = useState(true);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | AssetStatus>("all");
+  const [onlyBelowCeiling, setOnlyBelowCeiling] = useState(false);
+  const [sortBy, setSortBy] = useState<"default" | "invested_desc" | "target_desc" | "ticker_asc">("default");
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<InvestmentAsset | null>(null);
@@ -623,6 +630,56 @@ export function InvestmentsPage({
         const baseTotalCents = stat.totalInvestedCents + contributionCents;
         const metaClosed = Math.abs(stat.sumTargetPct - 1) < 0.001;
 
+        const normalizedQuery = searchQuery.trim().toLowerCase();
+        const hasActiveFilters =
+          normalizedQuery.length > 0 ||
+          statusFilter !== "all" ||
+          onlyBelowCeiling ||
+          sortBy !== "default";
+
+        const filteredAssets = stat.assets
+          .filter((asset) => {
+            if (
+              normalizedQuery &&
+              !asset.ticker.toLowerCase().includes(normalizedQuery) &&
+              !asset.name.toLowerCase().includes(normalizedQuery)
+            ) {
+              return false;
+            }
+            if (statusFilter !== "all" && asset.status !== statusFilter) {
+              return false;
+            }
+            if (onlyBelowCeiling) {
+              const hasCeiling =
+                asset.ceilingPriceCents != null && asset.ceilingPriceCents > 0;
+              if (!hasCeiling || asset.currentPriceCents > (asset.ceilingPriceCents ?? 0)) {
+                return false;
+              }
+            }
+            return true;
+          })
+          .sort((a, b) => {
+            if (sortBy === "invested_desc") {
+              return (
+                b.currentPriceCents * b.quantity - a.currentPriceCents * a.quantity
+              );
+            }
+            if (sortBy === "target_desc") {
+              return b.targetPct - a.targetPct;
+            }
+            if (sortBy === "ticker_asc") {
+              return a.ticker.localeCompare(b.ticker);
+            }
+            return 0;
+          });
+
+        const clearFilters = () => {
+          setSearchQuery("");
+          setStatusFilter("all");
+          setOnlyBelowCeiling(false);
+          setSortBy("default");
+        };
+
         return (
           <div className="space-y-4">
             {/* Contribution Simulator Bar */}
@@ -663,6 +720,114 @@ export function InvestmentsPage({
               </div>
             </Card>
 
+            {/* Assets Filter Bar */}
+            {stat.assets.length > 0 && (
+              <div className="card-surface flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* Search input */}
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Filtrar ticker ou nome..."
+                      className="h-8 w-48 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] pl-8 pr-7 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none sm:w-56"
+                    />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery("")}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                        title="Limpar busca"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Status filter pills */}
+                  <div className="flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-muted)]/40 p-0.5">
+                    {(["all", "Comprar", "Aguardar", "Evitar"] as const).map((st) => {
+                      const active = statusFilter === st;
+                      return (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() => setStatusFilter(st)}
+                          className={cn(
+                            "rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer",
+                            active
+                              ? "bg-[var(--accent-soft)] text-[var(--accent)]"
+                              : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]",
+                          )}
+                        >
+                          {st === "all" ? "Todos" : st}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Below ceiling toggle */}
+                  {activeTab !== "renda_fixa" && (
+                    <button
+                      type="button"
+                      onClick={() => setOnlyBelowCeiling((prev) => !prev)}
+                      className={cn(
+                        "flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer",
+                        onlyBelowCeiling
+                          ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                          : "border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]",
+                      )}
+                      title="Mostrar apenas ativos com preço atual igual ou abaixo do Preço Teto"
+                    >
+                      <Filter className="h-3 w-3" />
+                      Abaixo do Teto
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <ArrowUpDown className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                    <select
+                      value={sortBy}
+                      onChange={(e) =>
+                        setSortBy(
+                          e.target.value as
+                            | "default"
+                            | "invested_desc"
+                            | "target_desc"
+                            | "ticker_asc",
+                        )
+                      }
+                      className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 text-xs text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                    >
+                      <option value="default">Ordem padrão</option>
+                      <option value="invested_desc">Maior investido</option>
+                      <option value="target_desc">Maior % meta</option>
+                      <option value="ticker_asc">Ticker (A–Z)</option>
+                    </select>
+                  </div>
+
+                  {hasActiveFilters && (
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] text-[var(--text-muted)]">
+                        {filteredAssets.length} de {stat.assets.length}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={clearFilters}
+                        className="text-[11px] font-semibold text-[var(--accent)] hover:underline cursor-pointer"
+                      >
+                        Limpar
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* Assets Table */}
             <Card className="overflow-hidden p-0">
               <div className="overflow-x-auto">
@@ -692,8 +857,24 @@ export function InvestmentsPage({
                           Nenhum ativo nesta sub-carteira. Clique em &ldquo;Adicionar Ativo&rdquo; para começar.
                         </td>
                       </tr>
+                    ) : filteredAssets.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={11}
+                          className="px-4 py-10 text-center text-xs text-[var(--text-muted)]"
+                        >
+                          Nenhum ativo corresponde aos filtros aplicados.{" "}
+                          <button
+                            type="button"
+                            onClick={clearFilters}
+                            className="font-semibold text-[var(--accent)] hover:underline cursor-pointer"
+                          >
+                            Limpar filtros
+                          </button>
+                        </td>
+                      </tr>
                     ) : (
-                      stat.assets.map((asset) => {
+                      filteredAssets.map((asset) => {
                         const effectivePct =
                           asset.status === "Comprar" && stat.buyTargetSum > 0
                             ? asset.targetPct / stat.buyTargetSum

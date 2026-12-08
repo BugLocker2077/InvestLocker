@@ -83,6 +83,7 @@ const GUIDE_SECTIONS: {
       "Cada sub-carteira fecha 100% de % Meta sozinha; a % Efetiva é redistribuída automaticamente apenas entre ativos com status 'Comprar'.",
       "Clique direto no badge de Status na tabela para alternar entre Comprar, Aguardar e Evitar.",
       "Ao adicionar um ativo, digite o ticker (ex: BBAS3, KNCR11) para preencher nome e preço automaticamente.",
+      "Use a barra de filtros em cada sub-carteira para buscar por ticker/nome, filtrar por Status ou 'Abaixo do Teto' e ordenar os ativos.",
       "Digite um valor em 'Aporte (R$)' no Simulador para calcular quantas cotas comprar de cada ativo respeitando o Preço Teto.",
     ],
   },
