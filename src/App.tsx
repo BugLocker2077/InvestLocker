@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUpCircle,
   Download,
@@ -22,6 +22,11 @@ import {
   type ContextMenuItem,
 } from "@/components/ui/ContextMenu";
 import { ToastProvider, useToast } from "@/components/ui/Toast";
+import {
+  APP_VERSION,
+  WHATS_NEW_STORAGE_KEY,
+  WhatsNewModal,
+} from "@/components/ui/WhatsNewModal";
 import { api, DEFAULT_SETTINGS } from "@/lib/api";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { GoalsPage } from "@/pages/GoalsPage";
@@ -123,8 +128,11 @@ function AppShell() {
   const [lockEnabled, setLockEnabled] = useState(false);
   const [isLocked, setIsLocked] = useState(false);
   const [lockChecked, setLockChecked] = useState(false);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const autoQuoteRefreshedRef = useRef(false);
   const [updateBanner, setUpdateBanner] = useState<UpdateCheckResult | null>(null);
   const [installingUpdate, setInstallingUpdate] = useState(false);
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
 
   const handleInstallUpdate = async (info: UpdateCheckResult) => {
     if (!info.downloadUrl) {
@@ -219,29 +227,106 @@ function AppShell() {
   }, []);
 
   useEffect(() => {
-    api.getSettings().then((s) => {
-      if (s && s.dashboardWidgets?.length) {
-        // Merge any newly introduced optional widgets into existing saved config
-        const existingIds = new Set(s.dashboardWidgets.map((w) => w.id));
-        const mergedWidgets = [...s.dashboardWidgets];
-        for (const defW of DEFAULT_SETTINGS.dashboardWidgets) {
-          if (!existingIds.has(defW.id)) {
-            mergedWidgets.push({ ...defW, order: mergedWidgets.length });
+    api
+      .getSettings()
+      .then((s) => {
+        if (s && s.dashboardWidgets?.length) {
+          // Merge any newly introduced optional widgets into existing saved config
+          const existingIds = new Set(s.dashboardWidgets.map((w) => w.id));
+          const mergedWidgets = [...s.dashboardWidgets];
+          for (const defW of DEFAULT_SETTINGS.dashboardWidgets) {
+            if (!existingIds.has(defW.id)) {
+              mergedWidgets.push({ ...defW, order: mergedWidgets.length });
+            }
           }
+          setSettings({
+            ...DEFAULT_SETTINGS,
+            ...s,
+            dashboardWidgets: mergedWidgets,
+          });
         }
-        setSettings({
-          ...DEFAULT_SETTINGS,
-          ...s,
-          dashboardWidgets: mergedWidgets,
-        });
-      }
-    });
+      })
+      .finally(() => {
+        setSettingsLoaded(true);
+      });
     checkLockStatus(true);
   }, [checkLockStatus]);
 
   useEffect(() => {
     refreshAll();
   }, [refreshAll]);
+
+  // Silent automatic market quote refresh on startup (30-min cooldown, offline-safe)
+  useEffect(() => {
+    if (!settingsLoaded || !lockChecked || isLocked) return;
+    if (!settings.autoRefreshQuotes || autoQuoteRefreshedRef.current) return;
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
+
+    const COOLDOWN_MS = 30 * 60 * 1000;
+    const STORAGE_KEY = "investlocker:lastAutoQuoteRefreshAt";
+    try {
+      const lastRaw = window.localStorage.getItem(STORAGE_KEY);
+      const lastTs = lastRaw ? Number(lastRaw) : 0;
+      if (lastTs > 0 && Date.now() - lastTs < COOLDOWN_MS) {
+        autoQuoteRefreshedRef.current = true;
+        return;
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      if (cancelled || autoQuoteRefreshedRef.current) return;
+      autoQuoteRefreshedRef.current = true;
+      setRefreshingMarket(true);
+      try {
+        const res = await api.refreshMarketData();
+        if (!cancelled) {
+          setMarketIndicators(res.indicators);
+          await refreshAll();
+          try {
+            window.localStorage.setItem(STORAGE_KEY, String(Date.now()));
+          } catch {
+            // ignore storage errors
+          }
+        }
+      } catch {
+        // Silent failure if offline — keeps cached SQLite quotes
+      } finally {
+        if (!cancelled) setRefreshingMarket(false);
+      }
+    }, 1500);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [settingsLoaded, lockChecked, isLocked, settings.autoRefreshQuotes, refreshAll]);
+
+  // Show "What's New" modal once after updating to a new version
+  useEffect(() => {
+    if (!lockChecked || isLocked) return;
+    if (typeof window === "undefined") return;
+    if (new URLSearchParams(window.location.search).get("demo") === "1") return;
+    try {
+      const seen = window.localStorage.getItem(WHATS_NEW_STORAGE_KEY);
+      if (seen !== APP_VERSION) {
+        setWhatsNewOpen(true);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [lockChecked, isLocked]);
+
+  const handleCloseWhatsNew = () => {
+    setWhatsNewOpen(false);
+    try {
+      window.localStorage.setItem(WHATS_NEW_STORAGE_KEY, APP_VERSION);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   // Silent automatic update check on app startup (once unlocked)
   useEffect(() => {
@@ -479,6 +564,14 @@ function AppShell() {
       const res = await api.refreshMarketData();
       setMarketIndicators(res.indicators);
       await refreshAll();
+      try {
+        window.localStorage.setItem(
+          "investlocker:lastAutoQuoteRefreshAt",
+          String(Date.now()),
+        );
+      } catch {
+        // ignore storage errors
+      }
       const updatedCount = res.updatedTickers.length;
       const failedCount = res.failedTickers.length;
       if (failedCount > 0) {
@@ -808,6 +901,7 @@ function AppShell() {
                 onLockStatusChanged={() => checkLockStatus(false)}
                 onDataImported={refreshAll}
                 onUnlockSecretMascots={handleUnlockSecretMascots}
+                onOpenWhatsNew={() => setWhatsNewOpen(true)}
               />
             )}
           </div>
@@ -833,6 +927,8 @@ function AppShell() {
         onLoadDemo={handleLoadDemo}
         onOpenPalette={() => setCommandOpen(true)}
       />
+
+      <WhatsNewModal open={whatsNewOpen} onClose={handleCloseWhatsNew} />
 
       <CommandPalette
         open={commandOpen}

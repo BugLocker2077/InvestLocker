@@ -129,7 +129,7 @@ export function Sidebar({
                 )}
               >
                 <TrendingUp className="h-4 w-4 shrink-0" />
-                {!collapsed && <span className="truncate">Carteira &amp; Metas</span>}
+                {!collapsed && <span className="truncate">Minha Carteira</span>}
               </button>
             </li>
           </ul>

@@ -75,6 +75,8 @@ pub fn run() {
             security_backup::download_and_install_update,
             importers::import_ofx_statement,
             importers::import_b3_positions_csv,
+            importers::preview_b3_positions_csv,
+            importers::commit_b3_positions_import,
             importers::import_b3_dividends_csv,
         ])
         .run(tauri::generate_context!())

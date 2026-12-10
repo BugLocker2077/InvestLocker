@@ -190,6 +190,8 @@ pub struct AppSettings {
     pub last_backup_at: Option<String>,
     #[serde(default)]
     pub unlocked_secret_mascots: bool,
+    #[serde(default = "default_true")]
+    pub auto_refresh_quotes: bool,
 }
 
 impl Default for AppSettings {
@@ -205,6 +207,7 @@ impl Default for AppSettings {
             mascot_mode: "both".to_string(),
             last_backup_at: None,
             unlocked_secret_mascots: false,
+            auto_refresh_quotes: true,
             dashboard_widgets: vec![
                 DashboardWidgetConfig {
                     id: "kpis".to_string(),

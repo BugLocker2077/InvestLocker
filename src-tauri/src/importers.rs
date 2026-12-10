@@ -441,6 +441,218 @@ pub fn import_b3_positions_csv(
     })
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct B3PositionPreviewItem {
+    pub ticker: String,
+    pub name: String,
+    pub quantity: f64,
+    pub price_cents: i64,
+    pub suggested_portfolio: String,
+    pub existing_portfolio: Option<String>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct B3PositionCommitItem {
+    pub ticker: String,
+    pub name: String,
+    pub quantity: f64,
+    pub price_cents: i64,
+    pub portfolio: String, // "acoes_valorizacao" | "acoes_dividendos" | "fiis" | "renda_fixa" | "cripto" | "ignore"
+}
+
+#[tauri::command]
+pub fn preview_b3_positions_csv(
+    state: State<DbState>,
+    csv_content: String,
+) -> Result<Vec<B3PositionPreviewItem>, String> {
+    let conn = state.0.lock().map_err(|e| e.to_string())?;
+    let mut items = Vec::new();
+
+    let mut lines = csv_content
+        .lines()
+        .map(|l| l.trim().trim_start_matches('\u{FEFF}'))
+        .filter(|l| !l.is_empty());
+
+    let Some(header_line) = lines.next() else {
+        return Err("Arquivo CSV vazio.".to_string());
+    };
+    let sep = if header_line.contains(';') { ';' } else { ',' };
+    let headers: Vec<String> = header_line
+        .split(sep)
+        .map(|h| h.trim().trim_matches('"').to_lowercase())
+        .collect();
+
+    let find_col = |needles: &[&str]| -> Option<usize> {
+        headers
+            .iter()
+            .position(|h| needles.iter().any(|n| h.contains(n)))
+    };
+
+    let idx_ticker = find_col(&["código de negociação", "codigo de negociacao", "código", "codigo", "ticker"]);
+    let idx_product = find_col(&["produto", "ativo", "nome"]);
+    let idx_qty = find_col(&["quantidade"]);
+    let idx_price = find_col(&["preço de fechamento", "preco de fechamento", "preço", "preco", "valor unitário"]);
+    let idx_type = find_col(&["tipo", "classe", "categoria"]);
+
+    if idx_qty.is_none() || (idx_ticker.is_none() && idx_product.is_none()) {
+        return Err(
+            "Cabeçalho CSV da B3 não reconhecido. Certifique-se de exportar a tabela de Posição (com colunas Produto/Código e Quantidade)."
+                .to_string(),
+        );
+    }
+
+    for line in lines {
+        let cols: Vec<&str> = line
+            .split(sep)
+            .map(|c| c.trim().trim_matches('"'))
+            .collect();
+
+        let raw_product = idx_product.and_then(|i| cols.get(i)).copied().unwrap_or("");
+        let raw_ticker = idx_ticker.and_then(|i| cols.get(i)).copied().unwrap_or("");
+
+        let (ticker, name) = if !raw_ticker.is_empty() {
+            let clean_name = raw_product
+                .split(" - ")
+                .nth(1)
+                .unwrap_or(if raw_product.is_empty() {
+                    raw_ticker
+                } else {
+                    raw_product
+                })
+                .trim()
+                .to_string();
+            (raw_ticker.trim().to_uppercase(), clean_name)
+        } else if raw_product.contains(" - ") {
+            let mut parts = raw_product.splitn(2, " - ");
+            let t = parts.next().unwrap_or("").trim().to_uppercase();
+            let n = parts.next().unwrap_or("").trim().to_string();
+            (t, n)
+        } else {
+            continue;
+        };
+
+        if ticker.len() < 3 {
+            continue;
+        }
+
+        let qty = idx_qty
+            .and_then(|i| cols.get(i))
+            .and_then(|v| parse_br_number(v))
+            .unwrap_or(0.0);
+        if qty <= 0.0 {
+            continue;
+        }
+
+        let price_cents = idx_price
+            .and_then(|i| cols.get(i))
+            .and_then(|v| parse_br_number(v))
+            .map(|p| (p * 100.0).round() as i64)
+            .unwrap_or(0);
+
+        let type_hint = idx_type.and_then(|i| cols.get(i)).copied().unwrap_or("");
+
+        let existing_portfolio: Option<String> = conn
+            .query_row(
+                "SELECT portfolio FROM investment_assets WHERE UPPER(ticker) = UPPER(?1) LIMIT 1",
+                params![ticker],
+                |row| row.get(0),
+            )
+            .ok();
+
+        let suggested_portfolio = existing_portfolio
+            .clone()
+            .unwrap_or_else(|| detect_b3_portfolio(&ticker, type_hint, "acoes_dividendos"));
+
+        items.push(B3PositionPreviewItem {
+            ticker,
+            name,
+            quantity: qty,
+            price_cents,
+            suggested_portfolio,
+            existing_portfolio,
+        });
+    }
+
+    if items.is_empty() {
+        return Err("Nenhum ativo válido com quantidade > 0 encontrado no CSV.".to_string());
+    }
+
+    Ok(items)
+}
+
+#[tauri::command]
+pub fn commit_b3_positions_import(
+    state: State<DbState>,
+    items: Vec<B3PositionCommitItem>,
+) -> Result<B3ImportResult, String> {
+    let conn = state.0.lock().map_err(|e| e.to_string())?;
+    let mut created = 0usize;
+    let mut updated = 0usize;
+    let mut skipped = 0usize;
+
+    for item in items {
+        let portfolio = item.portfolio.trim();
+        if portfolio == "ignore"
+            || !matches!(
+                portfolio,
+                "acoes_valorizacao" | "acoes_dividendos" | "fiis" | "renda_fixa" | "cripto"
+            )
+        {
+            skipped += 1;
+            continue;
+        }
+
+        let ticker = item.ticker.trim().to_uppercase();
+        if ticker.len() < 2 || item.quantity <= 0.0 {
+            skipped += 1;
+            continue;
+        }
+
+        let existing: Result<i64, _> = conn.query_row(
+            "SELECT id FROM investment_assets WHERE UPPER(ticker) = UPPER(?1) LIMIT 1",
+            params![ticker],
+            |row| row.get(0),
+        );
+
+        if let Ok(existing_id) = existing {
+            if item.price_cents > 0 {
+                conn.execute(
+                    "UPDATE investment_assets
+                     SET portfolio = ?1, quantity = ?2, current_price_cents = ?3, updated_at = CURRENT_TIMESTAMP
+                     WHERE id = ?4",
+                    params![portfolio, item.quantity, item.price_cents, existing_id],
+                )
+                .map_err(|e| e.to_string())?;
+            } else {
+                conn.execute(
+                    "UPDATE investment_assets
+                     SET portfolio = ?1, quantity = ?2, updated_at = CURRENT_TIMESTAMP
+                     WHERE id = ?3",
+                    params![portfolio, item.quantity, existing_id],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+            updated += 1;
+        } else {
+            conn.execute(
+                "INSERT INTO investment_assets (portfolio, name, ticker, status, target_pct, current_price_cents, average_price_cents, ceiling_price_cents, quantity, currency)
+                 VALUES (?1, ?2, ?3, 'Comprar', 0.0, ?4, 0, NULL, ?5, 'BRL')",
+                params![portfolio, item.name.trim(), ticker, item.price_cents, item.quantity],
+            )
+            .map_err(|e| e.to_string())?;
+            created += 1;
+        }
+    }
+
+    Ok(B3ImportResult {
+        created,
+        updated,
+        skipped,
+    })
+}
+
 /* =========================================================
    3. B3 INVESTOR AREA DIVIDENDS / PROVENTOS (.CSV) IMPORTER
    ========================================================= */

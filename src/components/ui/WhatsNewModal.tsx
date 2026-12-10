@@ -1,0 +1,99 @@
+import { Heart, Sparkles } from "lucide-react";
+import { BrandLogo } from "@/components/brand/BrandLogo";
+import { Badge, Button, Modal } from "@/components/ui/primitives";
+
+export const APP_VERSION = "0.2.1";
+export const WHATS_NEW_STORAGE_KEY = "investlocker:lastSeenVersion";
+
+interface ReleaseHighlight {
+  title: string;
+  desc: string;
+}
+
+const RELEASE_HIGHLIGHTS: Record<string, ReleaseHighlight[]> = {
+  "0.2.1": [
+    {
+      title: "Cotações automáticas ao abrir",
+      desc: "Dólar, Selic, CDI, B3 e Cripto agora atualizam sozinhos em segundo plano ao abrir o app (a cada 30 min, sem travar nada).",
+    },
+    {
+      title: "Escolha por ativo ao importar CSV da B3",
+      desc: "Ao importar sua Posição da B3, agora você pode escolher individualmente em qual sub-carteira cada ativo entra — ou ignorar algum.",
+    },
+    {
+      title: "Menu mais limpo",
+      desc: "A aba de investimentos agora se chama Minha Carteira, removendo o 'Metas' duplicado na barra lateral.",
+    },
+    {
+      title: "Novidades da versão",
+      desc: "A partir de agora, sempre que você atualizar o app, vai ver rapidinho aqui o que mudou!",
+    },
+  ],
+};
+
+interface WhatsNewModalProps {
+  open: boolean;
+  onClose: () => void;
+}
+
+export function WhatsNewModal({ open, onClose }: WhatsNewModalProps) {
+  const items = RELEASE_HIGHLIGHTS[APP_VERSION] ?? [];
+
+  return (
+    <Modal open={open} title="" onClose={onClose}>
+      <div className="space-y-4">
+        {/* Header */}
+        <div className="flex items-center gap-3">
+          <BrandLogo size="md" className="h-11 w-11 rounded-xl" />
+          <div>
+            <div className="flex items-center gap-2">
+              <h3 className="text-base font-bold text-[var(--text-primary)]">
+                Novidades da atualização
+              </h3>
+              <Badge tone="positive">v{APP_VERSION}</Badge>
+            </div>
+            <p className="text-xs text-[var(--text-muted)]">
+              Veja rapidinho o que chegou de novo no InvestLocker:
+            </p>
+          </div>
+        </div>
+
+        {/* Highlights list */}
+        <ul className="space-y-2.5">
+          {items.map((item) => (
+            <li
+              key={item.title}
+              className="flex items-start gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-muted)]/40 p-3"
+            >
+              <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" />
+              <div>
+                <div className="text-xs font-semibold text-[var(--text-primary)]">
+                  {item.title}
+                </div>
+                <div className="mt-0.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                  {item.desc}
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+
+        {/* Creator note */}
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--accent)]/30 bg-[var(--accent-soft)]/50 px-3.5 py-2.5 text-xs text-[var(--text-primary)]">
+          <span className="flex items-center gap-2">
+            <Heart className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+            <span>
+              Recado do criador (<strong>BugLocker</strong>): <em>espero que goste &lt;3</em>
+            </span>
+          </span>
+        </div>
+
+        <div className="flex justify-end pt-1">
+          <Button size="sm" onClick={onClose}>
+            Entendi, vamos lá!
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}

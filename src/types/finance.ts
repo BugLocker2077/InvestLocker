@@ -269,4 +269,5 @@ export interface AppSettings {
   mascotMode: MascotModeId;
   lastBackupAt?: string | null;
   unlockedSecretMascots: boolean;
+  autoRefreshQuotes: boolean;
 }

@@ -21,8 +21,9 @@ import {
 import { BrandLogo } from "@/components/brand/BrandLogo";
 import { MascotAvatar } from "@/components/mascot/MascotAvatar";
 import { MASCOT_META } from "@/components/mascot/mascotEngine";
-import { Badge, Button, Card, Input, Select } from "@/components/ui/primitives";
+import { Badge, Button, Card, Input, Modal, Select } from "@/components/ui/primitives";
 import { api, DEFAULT_SETTINGS } from "@/lib/api";
+import { formatCents } from "@/lib/format";
 import type {
   AppSettings,
   Category,
@@ -47,6 +48,7 @@ interface SettingsPageProps {
   onLockStatusChanged: () => Promise<void>;
   onDataImported: () => Promise<void>;
   onUnlockSecretMascots: () => Promise<void>;
+  onOpenWhatsNew?: () => void;
 }
 
 const THEME_OPTIONS: {
@@ -134,6 +136,7 @@ export function SettingsPage({
   onLockStatusChanged,
   onDataImported,
   onUnlockSecretMascots,
+  onOpenWhatsNew,
 }: SettingsPageProps) {
   const [logoClicks, setLogoClicks] = useState(0);
   const [newCatName, setNewCatName] = useState("");
@@ -152,7 +155,18 @@ export function SettingsPage({
   const [backupPass, setBackupPass] = useState("");
   const [restorePass, setRestorePass] = useState("");
   const [csvImportKind, setCsvImportKind] = useState<"expense" | "income">("expense");
-  const [b3StockPortfolio, setB3StockPortfolio] = useState<PortfolioId>("acoes_dividendos");
+  const [b3PreviewItems, setB3PreviewItems] = useState<
+    {
+      ticker: string;
+      name: string;
+      quantity: number;
+      priceCents: number;
+      portfolio: PortfolioId | "ignore";
+      existingPortfolio: PortfolioId | null;
+    }[]
+  >([]);
+  const [b3ModalOpen, setB3ModalOpen] = useState(false);
+  const [b3Committing, setB3Committing] = useState(false);
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [installingUpdate, setInstallingUpdate] = useState(false);
@@ -198,14 +212,56 @@ export function SettingsPage({
     setBackupMsg(null);
     try {
       const text = await readTextSmartEncoding(file);
-      const res = await api.importB3PositionsCsv(text, b3StockPortfolio);
-      await onDataImported();
-      setBackupMsg(
-        `Posição B3 sincronizada: ${res.created} ativo(s) criado(s), ${res.updated} atualizado(s), ${res.skipped} linha(s) ignorada(s).`,
+      const preview = await api.previewB3PositionsCsv(text);
+      setB3PreviewItems(
+        preview.map((item) => ({
+          ticker: item.ticker,
+          name: item.name,
+          quantity: item.quantity,
+          priceCents: item.priceCents,
+          portfolio: item.suggestedPortfolio,
+          existingPortfolio: item.existingPortfolio,
+        })),
       );
+      setB3ModalOpen(true);
     } catch (err) {
       setBackupMsg(String(err));
     }
+  };
+
+  const handleConfirmB3Import = async () => {
+    setB3Committing(true);
+    try {
+      const res = await api.commitB3PositionsImport(
+        b3PreviewItems.map((i) => ({
+          ticker: i.ticker,
+          name: i.name,
+          quantity: i.quantity,
+          priceCents: i.priceCents,
+          portfolio: i.portfolio,
+        })),
+      );
+      await onDataImported();
+      setB3ModalOpen(false);
+      setB3PreviewItems([]);
+      setBackupMsg(
+        `Posição B3 sincronizada: ${res.created} ativo(s) criado(s), ${res.updated} atualizado(s), ${res.skipped} ignorado(s).`,
+      );
+    } catch (err) {
+      setBackupMsg(String(err));
+    } finally {
+      setB3Committing(false);
+    }
+  };
+
+  const applyPortfolioToStocks = (target: PortfolioId) => {
+    setB3PreviewItems((prev) =>
+      prev.map((item) =>
+        item.portfolio === "acoes_dividendos" || item.portfolio === "acoes_valorizacao"
+          ? { ...item, portfolio: target }
+          : item,
+      ),
+    );
   };
 
   const handleCheckUpdates = async () => {
@@ -702,11 +758,34 @@ export function SettingsPage({
       {/* 3. Market & Quotes Settings */}
       <Card>
         <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-          Mercado &amp; Cotações (B3 / BCB)
+          Mercado &amp; Cotações (B3 / BCB / Cripto)
         </h2>
         <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-          Selic, CDI, IPCA e IGP-M vêm direto do Banco Central. Cotações B3 usam Yahoo Finance gratuitamente e, opcionalmente, seu token da brapi.dev como fonte primária.
+          Selic, CDI, IPCA e IGP-M vêm direto do Banco Central. Ações/FIIs usam Yahoo Finance (ou brapi.dev) e Criptomoedas usam Binance/CoinGecko.
         </p>
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[var(--bg-muted)]/50 px-3.5 py-3">
+          <div>
+            <div className="text-xs font-semibold text-[var(--text-primary)]">
+              Atualizar cotações automaticamente ao abrir
+            </div>
+            <div className="text-[11px] text-[var(--text-muted)]">
+              Atualiza Dólar, BCB, B3 e Cripto silenciosamente em segundo plano (intervalo mínimo de 30 min)
+            </div>
+          </div>
+          <Button
+            variant={settings.autoRefreshQuotes ? "primary" : "secondary"}
+            size="sm"
+            onClick={() =>
+              onSaveSettings({
+                ...settings,
+                autoRefreshQuotes: !settings.autoRefreshQuotes,
+              })
+            }
+          >
+            {settings.autoRefreshQuotes ? "Ativado" : "Desativado"}
+          </Button>
+        </div>
 
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
@@ -1109,22 +1188,15 @@ export function SettingsPage({
           {/* B3 Investor Area Position CSV Importer */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[var(--bg-muted)]/50 p-3.5">
             <div className="min-w-0">
-              <div className="text-xs font-semibold text-[var(--text-primary)]">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
                 Importar Posição da Área do Investidor B3 (.CSV)
+                <Badge tone="neutral">Escolha por ativo</Badge>
               </div>
               <div className="text-[11px] text-[var(--text-muted)]">
-                Atualiza quantidades e preços automaticamente (FIIs e Renda Fixa são detectados; escolha abaixo a sub-carteira padrão para novas ações)
+                Lê sua posição da B3 e abre uma tela de revisão para você escolher em qual sub-carteira cada ativo entra (ou ignorar)
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Select
-                value={b3StockPortfolio}
-                onChange={(e) => setB3StockPortfolio(e.target.value as PortfolioId)}
-                className="w-44"
-              >
-                <option value="acoes_dividendos">Ações → Dividendos</option>
-                <option value="acoes_valorizacao">Ações → Valorização</option>
-              </Select>
               <input
                 ref={b3InputRef}
                 type="file"
@@ -1269,7 +1341,7 @@ export function SettingsPage({
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                  InvestLocker v0.2.0
+                  InvestLocker v0.2.1
                 </h2>
                 <Badge tone="neutral">AGPL-3.0</Badge>
               </div>
@@ -1296,14 +1368,25 @@ export function SettingsPage({
               </p>
             </div>
           </div>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={handleCheckUpdates}
-            disabled={checkingUpdate || installingUpdate}
-          >
-            {checkingUpdate ? "Verificando..." : "Verificar Atualizações"}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenWhatsNew && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={onOpenWhatsNew}
+              >
+                Ver novidades
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handleCheckUpdates}
+              disabled={checkingUpdate || installingUpdate}
+            >
+              {checkingUpdate ? "Verificando..." : "Verificar Atualizações"}
+            </Button>
+          </div>
         </div>
 
         {updateMsg && (
@@ -1333,6 +1416,108 @@ export function SettingsPage({
           </div>
         )}
       </Card>
+
+      {/* B3 Per-Asset Portfolio Mapping Modal */}
+      <Modal
+        open={b3ModalOpen}
+        title={`Revisar Posição B3 (${b3PreviewItems.length} ativo${b3PreviewItems.length === 1 ? "" : "s"})`}
+        onClose={() => {
+          if (!b3Committing) setB3ModalOpen(false);
+        }}
+      >
+        <div className="space-y-3">
+          <p className="text-xs text-[var(--text-muted)]">
+            Escolha em qual sub-carteira cada ativo deve entrar (ou selecione <strong>Ignorar</strong> para pular).
+          </p>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] text-[var(--text-muted)]">Atalho para ações:</span>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => applyPortfolioToStocks("acoes_dividendos")}
+            >
+              Todas → Dividendos
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => applyPortfolioToStocks("acoes_valorizacao")}
+            >
+              Todas → Valorização
+            </Button>
+          </div>
+
+          <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+            {b3PreviewItems.map((item, idx) => (
+              <div
+                key={`${item.ticker}-${idx}`}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-muted)]/40 px-3 py-2"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-num text-xs font-bold text-[var(--text-primary)]">
+                      {item.ticker}
+                    </span>
+                    {item.existingPortfolio && (
+                      <Badge tone="neutral">Já na carteira</Badge>
+                    )}
+                  </div>
+                  <div className="truncate text-[11px] text-[var(--text-muted)]">
+                    {item.name} • Qtd: {item.quantity}
+                    {item.priceCents > 0
+                      ? ` • ${formatCents(item.priceCents, false)}`
+                      : ""}
+                  </div>
+                </div>
+                <Select
+                  value={item.portfolio}
+                  onChange={(e) => {
+                    const nextPort = e.target.value as PortfolioId | "ignore";
+                    setB3PreviewItems((prev) =>
+                      prev.map((row, rIdx) =>
+                        rIdx === idx ? { ...row, portfolio: nextPort } : row,
+                      ),
+                    );
+                  }}
+                  className="w-44 text-xs"
+                >
+                  <option value="acoes_dividendos">Ações — Dividendos</option>
+                  <option value="acoes_valorizacao">Ações — Valorização</option>
+                  <option value="fiis">FIIs</option>
+                  <option value="renda_fixa">Renda Fixa</option>
+                  <option value="cripto">Cripto</option>
+                  <option value="ignore">Ignorar este ativo</option>
+                </Select>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={b3Committing}
+              onClick={() => setB3ModalOpen(false)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={b3Committing}
+              onClick={() => void handleConfirmB3Import()}
+            >
+              {b3Committing
+                ? "Importando..."
+                : `Importar ${b3PreviewItems.filter((i) => i.portfolio !== "ignore").length} ativo(s)`}
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }
