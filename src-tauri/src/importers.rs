@@ -347,7 +347,7 @@ pub fn import_b3_positions_csv(
         &["preço de fechamento", "preco de fechamento"],
         &["preço de fechamento", "preco de fechamento", "preço", "preco", "valor unitário"],
     );
-    let idx_total_val = find_col_exact_or_contains(
+    let _idx_total_val = find_col_exact_or_contains(
         &["valor atualizado"],
         &["valor atualizado", "valor total"],
     );
@@ -523,7 +523,7 @@ pub fn preview_b3_positions_csv(
         &["preço de fechamento", "preco de fechamento"],
         &["preço de fechamento", "preco de fechamento", "preço", "preco", "valor unitário"],
     );
-    let idx_total_val = find_col_exact_or_contains(
+    let _idx_total_val = find_col_exact_or_contains(
         &["valor atualizado"],
         &["valor atualizado", "valor total"],
     );
@@ -592,7 +592,7 @@ pub fn preview_b3_positions_csv(
             .unwrap_or(0);
 
         if price_cents == 0 {
-            if let Some(total_val) = idx_total_val
+            if let Some(total_val) = _idx_total_val
                 .and_then(|i| cols.get(i))
                 .and_then(|v| parse_br_number(v))
             {
@@ -616,14 +616,24 @@ pub fn preview_b3_positions_csv(
             .clone()
             .unwrap_or_else(|| detect_b3_portfolio(&ticker, type_hint, "acoes_dividendos"));
 
-        items.push(B3PositionPreviewItem {
-            ticker,
-            name,
-            quantity: qty,
-            price_cents,
-            suggested_portfolio,
-            existing_portfolio,
-        });
+        if let Some(existing_item) = items
+            .iter_mut()
+            .find(|it: &&mut B3PositionPreviewItem| it.ticker.eq_ignore_ascii_case(&ticker))
+        {
+            existing_item.quantity += qty;
+            if price_cents > 0 {
+                existing_item.price_cents = price_cents;
+            }
+        } else {
+            items.push(B3PositionPreviewItem {
+                ticker,
+                name,
+                quantity: qty,
+                price_cents,
+                suggested_portfolio,
+                existing_portfolio,
+            });
+        }
     }
 
     if items.is_empty() {
@@ -1178,14 +1188,24 @@ pub fn preview_b3_positions_xlsx(
                 }
             });
 
-            items.push(B3PositionPreviewItem {
-                ticker,
-                name,
-                quantity: qty,
-                price_cents,
-                suggested_portfolio,
-                existing_portfolio,
-            });
+            if let Some(existing_item) = items
+                .iter_mut()
+                .find(|it: &&mut B3PositionPreviewItem| it.ticker.eq_ignore_ascii_case(&ticker))
+            {
+                existing_item.quantity += qty;
+                if price_cents > 0 {
+                    existing_item.price_cents = price_cents;
+                }
+            } else {
+                items.push(B3PositionPreviewItem {
+                    ticker,
+                    name,
+                    quantity: qty,
+                    price_cents,
+                    suggested_portfolio,
+                    existing_portfolio,
+                });
+            }
         }
     }
 

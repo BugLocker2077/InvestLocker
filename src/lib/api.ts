@@ -36,6 +36,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   lastBackupAt: null,
   unlockedSecretMascots: false,
   autoRefreshQuotes: true,
+  autoWaitAboveCeiling: true,
   dashboardWidgets: [
     { id: "kpis", visible: true, order: 0 },
     { id: "mascot", visible: true, order: 1 },
@@ -388,8 +389,8 @@ export const api = {
     isTauriRuntime()
       ? invoke<UpdateCheckResult>("check_for_updates")
       : Promise.resolve<UpdateCheckResult>({
-          currentVersion: "0.2.2",
-          latestVersion: "0.2.2",
+          currentVersion: "0.2.3",
+          latestVersion: "0.2.3",
           updateAvailable: false,
           releaseUrl: "https://github.com/BugLocker2077/InvestLocker/releases",
           downloadUrl: null,

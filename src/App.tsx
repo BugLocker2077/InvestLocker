@@ -869,6 +869,7 @@ function AppShell() {
                 assets={investmentAssets}
                 indicators={marketIndicators}
                 fixedIncomeTargetPct={settings.fixedIncomeTargetPct}
+                autoWaitAboveCeiling={settings.autoWaitAboveCeiling}
                 privacyMode={settings.privacyMode}
                 refreshing={refreshingMarket}
                 onRefreshMarket={handleRefreshMarket}

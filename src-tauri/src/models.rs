@@ -192,6 +192,8 @@ pub struct AppSettings {
     pub unlocked_secret_mascots: bool,
     #[serde(default = "default_true")]
     pub auto_refresh_quotes: bool,
+    #[serde(default = "default_true")]
+    pub auto_wait_above_ceiling: bool,
 }
 
 impl Default for AppSettings {
@@ -208,6 +210,7 @@ impl Default for AppSettings {
             last_backup_at: None,
             unlocked_secret_mascots: false,
             auto_refresh_quotes: true,
+            auto_wait_above_ceiling: true,
             dashboard_widgets: vec![
                 DashboardWidgetConfig {
                     id: "kpis".to_string(),

@@ -778,27 +778,52 @@ export function SettingsPage({
           Selic, CDI, IPCA e IGP-M vêm direto do Banco Central. Ações/FIIs usam Yahoo Finance (ou brapi.dev) e Criptomoedas usam Binance/CoinGecko.
         </p>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[var(--bg-muted)]/50 px-3.5 py-3">
-          <div>
-            <div className="text-xs font-semibold text-[var(--text-primary)]">
-              Atualizar cotações automaticamente ao abrir
+        <div className="mt-4 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[var(--bg-muted)]/50 px-3.5 py-3">
+            <div>
+              <div className="text-xs font-semibold text-[var(--text-primary)]">
+                Atualizar cotações automaticamente ao abrir
+              </div>
+              <div className="text-[11px] text-[var(--text-muted)]">
+                Atualiza Dólar, BCB, B3 e Cripto silenciosamente em segundo plano (intervalo mínimo de 30 min)
+              </div>
             </div>
-            <div className="text-[11px] text-[var(--text-muted)]">
-              Atualiza Dólar, BCB, B3 e Cripto silenciosamente em segundo plano (intervalo mínimo de 30 min)
-            </div>
+            <Button
+              variant={settings.autoRefreshQuotes ? "primary" : "secondary"}
+              size="sm"
+              onClick={() =>
+                onSaveSettings({
+                  ...settings,
+                  autoRefreshQuotes: !settings.autoRefreshQuotes,
+                })
+              }
+            >
+              {settings.autoRefreshQuotes ? "Ativado" : "Desativado"}
+            </Button>
           </div>
-          <Button
-            variant={settings.autoRefreshQuotes ? "primary" : "secondary"}
-            size="sm"
-            onClick={() =>
-              onSaveSettings({
-                ...settings,
-                autoRefreshQuotes: !settings.autoRefreshQuotes,
-              })
-            }
-          >
-            {settings.autoRefreshQuotes ? "Ativado" : "Desativado"}
-          </Button>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[var(--bg-muted)]/50 px-3.5 py-3">
+            <div>
+              <div className="text-xs font-semibold text-[var(--text-primary)]">
+                Mudar para &ldquo;Aguardar&rdquo; automaticamente acima do Preço Teto
+              </div>
+              <div className="text-[11px] text-[var(--text-muted)]">
+                Quando a cotação passa do Preço Teto, alterna de Comprar para Aguardar (e volta para Comprar se cair abaixo; nunca altera ativos em Evitar)
+              </div>
+            </div>
+            <Button
+              variant={settings.autoWaitAboveCeiling ? "primary" : "secondary"}
+              size="sm"
+              onClick={() =>
+                onSaveSettings({
+                  ...settings,
+                  autoWaitAboveCeiling: !settings.autoWaitAboveCeiling,
+                })
+              }
+            >
+              {settings.autoWaitAboveCeiling ? "Ativado" : "Manual"}
+            </Button>
+          </div>
         </div>
 
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -1355,7 +1380,7 @@ export function SettingsPage({
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                  InvestLocker v0.2.2
+                  InvestLocker v0.2.3
                 </h2>
                 <Badge tone="neutral">AGPL-3.0</Badge>
               </div>

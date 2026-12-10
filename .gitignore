@@ -23,6 +23,9 @@ src-tauri/target/
 *Recovery-Key*.txt
 investlocker-*.csv
 
+# Local AI assistant context (keep local only)
+ANTIGRAVITY.md
+
 # Editor
 .vscode/*
 !.vscode/extensions.json

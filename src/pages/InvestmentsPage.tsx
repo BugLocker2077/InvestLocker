@@ -58,6 +58,7 @@ interface InvestmentsPageProps {
   assets: InvestmentAsset[];
   indicators: MarketIndicator[];
   fixedIncomeTargetPct: number;
+  autoWaitAboveCeiling: boolean;
   privacyMode: boolean;
   refreshing: boolean;
   onRefreshMarket: () => Promise<void>;
@@ -129,6 +130,7 @@ export function InvestmentsPage({
   assets,
   indicators,
   fixedIncomeTargetPct,
+  autoWaitAboveCeiling,
   privacyMode,
   refreshing,
   onRefreshMarket,
@@ -159,7 +161,25 @@ export function InvestmentsPage({
   const [formQtyStr, setFormQtyStr] = useState("0");
   const [lookingUp, setLookingUp] = useState(false);
   const [lookupStatus, setLookupStatus] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const lastLookedUpRef = useRef<string>("");
+
+  const getEffectiveStatus = (asset: InvestmentAsset): AssetStatus => {
+    if (!autoWaitAboveCeiling || asset.status === "Evitar") return asset.status;
+    if (
+      asset.ceilingPriceCents != null &&
+      asset.ceilingPriceCents > 0 &&
+      asset.currentPriceCents > 0
+    ) {
+      if (asset.currentPriceCents > asset.ceilingPriceCents && asset.status === "Comprar") {
+        return "Aguardar";
+      }
+      if (asset.currentPriceCents <= asset.ceilingPriceCents && asset.status === "Aguardar") {
+        return "Comprar";
+      }
+    }
+    return asset.status;
+  };
 
   // Dividends / Proventos state
   const [dividends, setDividends] = useState<DividendEvent[]>([]);
@@ -319,7 +339,7 @@ export function InvestmentsPage({
         bucket.hasCostBasis = true;
       }
       bucket.sumTargetPct += a.targetPct;
-      if (a.status === "Comprar") {
+      if (getEffectiveStatus(a) === "Comprar") {
         bucket.buyTargetSum += a.targetPct;
       }
     }
@@ -344,7 +364,7 @@ export function InvestmentsPage({
       idealFixedIncomeCents,
       missingFixedIncomeCents,
     };
-  }, [assets, fixedIncomeTargetPct]);
+  }, [assets, fixedIncomeTargetPct, autoWaitAboveCeiling]);
 
   const contributionCents = parseCurrencyToCents(contributionInput);
 
@@ -360,6 +380,7 @@ export function InvestmentsPage({
     setFormCeilingStr("");
     setFormQtyStr("0");
     setLookupStatus(null);
+    setFormError(null);
     lastLookedUpRef.current = "";
     setModalOpen(true);
   };
@@ -369,7 +390,7 @@ export function InvestmentsPage({
     setFormPortfolio(asset.portfolio);
     setFormName(asset.name);
     setFormTicker(asset.ticker);
-    setFormStatus(asset.status);
+    setFormStatus(getEffectiveStatus(asset));
     setFormTargetPctStr((asset.targetPct * 100).toFixed(2).replace(/\.00$/, ""));
     setFormPriceStr(centsToInputString(asset.currentPriceCents));
     setFormAvgPriceStr(
@@ -384,6 +405,7 @@ export function InvestmentsPage({
     );
     setFormQtyStr(String(asset.quantity));
     setLookupStatus(null);
+    setFormError(null);
     lastLookedUpRef.current = `${asset.portfolio}:${asset.ticker}`;
     setModalOpen(true);
   };
@@ -391,6 +413,7 @@ export function InvestmentsPage({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formTicker.trim() || !formName.trim()) return;
+    setFormError(null);
     const targetPctNum = Number.parseFloat(formTargetPctStr.replace(",", "."));
     const qtyNum = Number.parseFloat(formQtyStr.replace(",", "."));
     const avgPriceCents = formAvgPriceStr.trim()
@@ -413,14 +436,19 @@ export function InvestmentsPage({
       currency: "BRL",
     };
 
-    if (editing) await onUpdateAsset(editing.id, payload);
-    else await onCreateAsset(payload);
-    setModalOpen(false);
+    try {
+      if (editing) await onUpdateAsset(editing.id, payload);
+      else await onCreateAsset(payload);
+      setModalOpen(false);
+    } catch (err) {
+      setFormError(String(err));
+    }
   };
 
   const quickToggleStatus = async (asset: InvestmentAsset) => {
     const order: AssetStatus[] = ["Comprar", "Aguardar", "Evitar"];
-    const nextStatus = order[(order.indexOf(asset.status) + 1) % order.length];
+    const currentStatus = getEffectiveStatus(asset);
+    const nextStatus = order[(order.indexOf(currentStatus) + 1) % order.length];
     await onUpdateAsset(asset.id, {
       portfolio: asset.portfolio,
       name: asset.name,
@@ -441,8 +469,37 @@ export function InvestmentsPage({
     color: p.color,
   })).filter((d) => d.value > 0);
 
+  const defaultModalPortfolio: PortfolioId =
+    activeTab !== "overview" && activeTab !== "proventos"
+      ? activeTab
+      : "acoes_dividendos";
+
   return (
-    <div className="space-y-4">
+    <div
+      className="space-y-4"
+      onContextMenu={(e) => {
+        // Only handle page-level right-click if not already handled by a table row
+        if (e.defaultPrevented) return;
+        const target = e.target as HTMLElement | null;
+        if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")) {
+          return;
+        }
+        openMenu(e, [
+          {
+            id: "add-asset",
+            label: "Adicionar Ativo",
+            icon: <Plus className="h-3.5 w-3.5" />,
+            onClick: () => openNewModal(defaultModalPortfolio),
+          },
+          {
+            id: "refresh-quotes",
+            label: "Atualizar Cotações",
+            icon: <RefreshCw className="h-3.5 w-3.5" />,
+            onClick: () => void onRefreshMarket(),
+          },
+        ]);
+      }}
+    >
       {/* 1. Market Indicators Strip (BCB + USD/BRL) */}
       <div className="card-surface flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
@@ -820,7 +877,7 @@ export function InvestmentsPage({
             ) {
               return false;
             }
-            if (statusFilter !== "all" && asset.status !== statusFilter) {
+            if (statusFilter !== "all" && getEffectiveStatus(asset) !== statusFilter) {
               return false;
             }
             if (onlyBelowCeiling) {
@@ -1049,8 +1106,9 @@ export function InvestmentsPage({
                       </tr>
                     ) : (
                       filteredAssets.map((asset) => {
+                        const effectiveStatus = getEffectiveStatus(asset);
                         const effectivePct =
-                          asset.status === "Comprar" && stat.buyTargetSum > 0
+                          effectiveStatus === "Comprar" && stat.buyTargetSum > 0
                             ? asset.targetPct / stat.buyTargetSum
                             : 0;
                         const investedCents = Math.round(
@@ -1088,6 +1146,12 @@ export function InvestmentsPage({
                             onContextMenu={(e) =>
                               openMenu(e, [
                                 {
+                                  id: "add-new",
+                                  label: "Adicionar Ativo",
+                                  icon: <Plus className="h-3.5 w-3.5" />,
+                                  onClick: () => openNewModal(activeTab),
+                                },
+                                {
                                   id: "edit",
                                   label: `Editar ${asset.ticker}`,
                                   icon: <Pencil className="h-3.5 w-3.5" />,
@@ -1095,7 +1159,7 @@ export function InvestmentsPage({
                                 },
                                 {
                                   id: "toggle-status",
-                                  label: `Alternar Status (${asset.status})`,
+                                  label: `Alternar Status (${effectiveStatus})`,
                                   icon: <RefreshCw className="h-3.5 w-3.5" />,
                                   onClick: () => quickToggleStatus(asset),
                                 },
@@ -1127,14 +1191,14 @@ export function InvestmentsPage({
                               >
                                 <Badge
                                   tone={
-                                    asset.status === "Comprar"
+                                    effectiveStatus === "Comprar"
                                       ? "positive"
-                                      : asset.status === "Aguardar"
+                                      : effectiveStatus === "Aguardar"
                                         ? "warning"
                                         : "negative"
                                   }
                                 >
-                                  {asset.status}
+                                  {effectiveStatus}
                                 </Badge>
                               </button>
                             </td>
@@ -1198,7 +1262,7 @@ export function InvestmentsPage({
                               {formatCents(targetValueCents, privacyMode)}
                             </td>
                             <td className="font-num whitespace-nowrap px-3.5 py-2.5 text-right text-xs font-bold">
-                              {aboveCeiling && respectCeiling && asset.status === "Comprar" && targetValueCents > investedCents ? (
+                              {aboveCeiling && respectCeiling && effectiveStatus === "Comprar" && targetValueCents > investedCents ? (
                                 <Badge tone="warning">Acima teto</Badge>
                               ) : deltaShares > 0 ? (
                                 <span className="text-[var(--accent)]">
@@ -1560,6 +1624,11 @@ export function InvestmentsPage({
         onClose={() => setModalOpen(false)}
       >
         <form onSubmit={handleSubmit} className="space-y-3.5">
+          {formError && (
+            <div className="rounded-lg border border-[var(--danger)]/40 bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]">
+              {formError}
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">

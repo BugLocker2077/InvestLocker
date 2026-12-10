@@ -118,6 +118,40 @@ fn map_asset_row(row: &rusqlite::Row) -> rusqlite::Result<InvestmentAsset> {
     })
 }
 
+fn is_auto_wait_above_ceiling(conn: &rusqlite::Connection) -> bool {
+    conn.query_row(
+        "SELECT value FROM app_settings WHERE key = 'app_settings'",
+        [],
+        |row| row.get::<_, String>(0),
+    )
+    .ok()
+    .and_then(|j| serde_json::from_str::<AppSettings>(&j).ok())
+    .map(|s| s.auto_wait_above_ceiling)
+    .unwrap_or(true)
+}
+
+fn apply_ceiling_status(
+    status: &str,
+    price_cents: i64,
+    ceiling_cents: Option<i64>,
+    auto_wait: bool,
+) -> String {
+    if !auto_wait || status == "Evitar" {
+        return status.to_string();
+    }
+    if let Some(ceiling) = ceiling_cents {
+        if ceiling > 0 && price_cents > 0 {
+            if price_cents > ceiling && status == "Comprar" {
+                return "Aguardar".to_string();
+            }
+            if price_cents <= ceiling && status == "Aguardar" {
+                return "Comprar".to_string();
+            }
+        }
+    }
+    status.to_string()
+}
+
 #[tauri::command]
 pub fn create_investment_asset(
     state: State<DbState>,
@@ -128,6 +162,28 @@ pub fn create_investment_asset(
     let name = input.name.trim().to_string();
     let currency = input.currency.unwrap_or_else(|| "BRL".to_string());
 
+    let dup_count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM investment_assets WHERE UPPER(ticker) = UPPER(?1) AND portfolio = ?2",
+            params![ticker, input.portfolio],
+            |row| row.get(0),
+        )
+        .unwrap_or(0);
+    if dup_count > 0 {
+        return Err(format!(
+            "O ativo {} já existe nesta sub-carteira. Edite o ativo existente em vez de duplicar.",
+            ticker
+        ));
+    }
+
+    let auto_wait = is_auto_wait_above_ceiling(&conn);
+    let final_status = apply_ceiling_status(
+        &input.status,
+        input.current_price_cents,
+        input.ceiling_price_cents,
+        auto_wait,
+    );
+
     conn.execute(
         "INSERT INTO investment_assets (portfolio, name, ticker, status, target_pct, current_price_cents, average_price_cents, ceiling_price_cents, quantity, currency)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
@@ -135,7 +191,7 @@ pub fn create_investment_asset(
             input.portfolio,
             name,
             ticker,
-            input.status,
+            final_status,
             input.target_pct,
             input.current_price_cents,
             input.average_price_cents,
@@ -167,6 +223,28 @@ pub fn update_investment_asset(
     let name = input.name.trim().to_string();
     let currency = input.currency.unwrap_or_else(|| "BRL".to_string());
 
+    let dup_count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM investment_assets WHERE UPPER(ticker) = UPPER(?1) AND portfolio = ?2 AND id != ?3",
+            params![ticker, input.portfolio, id],
+            |row| row.get(0),
+        )
+        .unwrap_or(0);
+    if dup_count > 0 {
+        return Err(format!(
+            "Já existe outro registro de {} nesta sub-carteira.",
+            ticker
+        ));
+    }
+
+    let auto_wait = is_auto_wait_above_ceiling(&conn);
+    let final_status = apply_ceiling_status(
+        &input.status,
+        input.current_price_cents,
+        input.ceiling_price_cents,
+        auto_wait,
+    );
+
     conn.execute(
         "UPDATE investment_assets
          SET portfolio = ?1, name = ?2, ticker = ?3, status = ?4, target_pct = ?5,
@@ -177,7 +255,7 @@ pub fn update_investment_asset(
             input.portfolio,
             name,
             ticker,
-            input.status,
+            final_status,
             input.target_pct,
             input.current_price_cents,
             input.average_price_cents,
@@ -686,6 +764,28 @@ pub async fn refresh_market_data(state: State<'_, DbState>) -> Result<MarketRefr
                  SET current_price_cents = ?1, updated_at = CURRENT_TIMESTAMP
                  WHERE UPPER(ticker) = UPPER(?2) AND portfolio = ?3",
                 params![cents, ticker, portfolio],
+            );
+        }
+
+        if is_auto_wait_above_ceiling(&conn) {
+            let _ = conn.execute(
+                "UPDATE investment_assets
+                 SET status = 'Aguardar', updated_at = CURRENT_TIMESTAMP
+                 WHERE status = 'Comprar'
+                   AND ceiling_price_cents IS NOT NULL
+                   AND ceiling_price_cents > 0
+                   AND current_price_cents > ceiling_price_cents",
+                [],
+            );
+            let _ = conn.execute(
+                "UPDATE investment_assets
+                 SET status = 'Comprar', updated_at = CURRENT_TIMESTAMP
+                 WHERE status = 'Aguardar'
+                   AND ceiling_price_cents IS NOT NULL
+                   AND ceiling_price_cents > 0
+                   AND current_price_cents > 0
+                   AND current_price_cents <= ceiling_price_cents",
+                [],
             );
         }
 

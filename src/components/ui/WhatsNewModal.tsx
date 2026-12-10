@@ -2,7 +2,7 @@ import { Heart, Sparkles } from "lucide-react";
 import { BrandLogo } from "@/components/brand/BrandLogo";
 import { Badge, Button, Modal } from "@/components/ui/primitives";
 
-export const APP_VERSION = "0.2.2";
+export const APP_VERSION = "0.2.3";
 export const WHATS_NEW_STORAGE_KEY = "investlocker:lastSeenVersion";
 
 interface ReleaseHighlight {
@@ -11,6 +11,20 @@ interface ReleaseHighlight {
 }
 
 const RELEASE_HIGHLIGHTS: Record<string, ReleaseHighlight[]> = {
+  "0.2.3": [
+    {
+      title: "Status 'Aguardar' automático acima do Preço Teto",
+      desc: "Quando um ativo ultrapassa o Preço Teto, ele passa sozinho de Comprar para Aguardar (e volta se cair abaixo). Você pode voltar ao modo manual em Configurações → Mercado.",
+    },
+    {
+      title: "Proteção contra ativos duplicados + consolidação B3",
+      desc: "O app agora impede cadastrar o mesmo ticker duas vezes na mesma sub-carteira e soma automaticamente linhas repetidas ao importar planilhas da B3.",
+    },
+    {
+      title: "Botão direito 'Adicionar Ativo' em Minha Carteira",
+      desc: "Clique com o botão direito em qualquer área da aba Minha Carteira para adicionar um novo ativo ou atualizar cotações rapidamente.",
+    },
+  ],
   "0.2.2": [
     {
       title: "Importação nativa de Excel (.xlsx) da B3!",

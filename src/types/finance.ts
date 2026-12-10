@@ -270,4 +270,5 @@ export interface AppSettings {
   lastBackupAt?: string | null;
   unlockedSecretMascots: boolean;
   autoRefreshQuotes: boolean;
+  autoWaitAboveCeiling: boolean;
 }
