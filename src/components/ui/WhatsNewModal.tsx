@@ -2,7 +2,7 @@ import { Heart, Sparkles } from "lucide-react";
 import { BrandLogo } from "@/components/brand/BrandLogo";
 import { Badge, Button, Modal } from "@/components/ui/primitives";
 
-export const APP_VERSION = "0.2.3";
+export const APP_VERSION = "0.2.4";
 export const WHATS_NEW_STORAGE_KEY = "investlocker:lastSeenVersion";
 
 interface ReleaseHighlight {
@@ -11,6 +11,20 @@ interface ReleaseHighlight {
 }
 
 const RELEASE_HIGHLIGHTS: Record<string, ReleaseHighlight[]> = {
+  "0.2.4": [
+    {
+      title: "Simulador Buy & Hold (Só Comprar)",
+      desc: "Ativos em Aguardar ou já acima da meta agora mostram 'Manter' (nunca sugerindo vendas). Ao digitar um aporte, o app distribui exatamente esse valor entre as ações mais atrasadas!",
+    },
+    {
+      title: "Prioridade #1 quando não há aporte digitado",
+      desc: "Sem preencher o campo Aporte, o app destaca automaticamente qual é o 1º ativo da fila (★ Prioridade #1) que você precisa comprar para equilibrar a carteira.",
+    },
+    {
+      title: "Resumo de alocação e sobra em tempo real",
+      desc: "Ao simular um aporte (ex: R$ 1.000), a barra mostra quanto todas as compras juntas somam e quanto sobra no caixa.",
+    },
+  ],
   "0.2.3": [
     {
       title: "Status 'Aguardar' automático acima do Preço Teto",

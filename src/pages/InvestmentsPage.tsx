@@ -861,6 +861,75 @@ export function InvestmentsPage({
         const baseTotalCents = stat.totalInvestedCents + contributionCents;
         const metaClosed = Math.abs(stat.sumTargetPct - 1) < 0.001;
 
+        // Buy & Hold (Só Comprar) allocation engine:
+        // Never suggests selling assets in Aguardar/Evitar or over-allocated assets;
+        // distributes exact contributionCents proportionally to positive deficits.
+        const eligibleAssets = stat.assets.filter((a) => {
+          const effSt = getEffectiveStatus(a);
+          if (effSt !== "Comprar" || a.targetPct <= 0 || a.currentPriceCents <= 0) {
+            return false;
+          }
+          const isAbove =
+            a.ceilingPriceCents != null &&
+            a.ceilingPriceCents > 0 &&
+            a.currentPriceCents > a.ceilingPriceCents;
+          return !(respectCeiling && isAbove);
+        });
+
+        const eligibleTargetSum = eligibleAssets.reduce((acc, a) => acc + a.targetPct, 0);
+        const eligibleInvestedCents = eligibleAssets.reduce(
+          (acc, a) => acc + Math.round(a.currentPriceCents * a.quantity),
+          0,
+        );
+        const eligibleFutureTotal = eligibleInvestedCents + contributionCents;
+
+        const deficits = new Map<number, number>();
+        let totalDeficitCents = 0;
+        for (const a of eligibleAssets) {
+          const w = eligibleTargetSum > 0 ? a.targetPct / eligibleTargetSum : 0;
+          const idealCents = Math.round(eligibleFutureTotal * w);
+          const curCents = Math.round(a.currentPriceCents * a.quantity);
+          const def = Math.max(0, idealCents - curCents);
+          deficits.set(a.id, def);
+          totalDeficitCents += def;
+        }
+
+        const suggestedSharesById = new Map<number, number>();
+        let totalAllocatedCents = 0;
+        let topPriorityAsset: { asset: InvestmentAsset; deficitCents: number } | null = null;
+
+        if (contributionCents > 0) {
+          for (const a of eligibleAssets) {
+            const w = eligibleTargetSum > 0 ? a.targetPct / eligibleTargetSum : 0;
+            const def = deficits.get(a.id) ?? 0;
+            const allocCents =
+              totalDeficitCents > 0
+                ? Math.round(contributionCents * (def / totalDeficitCents))
+                : Math.round(contributionCents * w);
+            const shares =
+              a.currentPriceCents > 0
+                ? Math.floor(allocCents / a.currentPriceCents)
+                : 0;
+            suggestedSharesById.set(a.id, shares);
+            totalAllocatedCents += shares * a.currentPriceCents;
+          }
+        } else {
+          // Without contribution: highlight ONLY the #1 priority asset furthest behind its target %
+          let bestGap = -Infinity;
+          for (const a of eligibleAssets) {
+            const w = eligibleTargetSum > 0 ? a.targetPct / eligibleTargetSum : 0;
+            const curCents = Math.round(a.currentPriceCents * a.quantity);
+            const curPct = eligibleInvestedCents > 0 ? curCents / eligibleInvestedCents : 0;
+            const pctGap = w - curPct;
+            const def = deficits.get(a.id) ?? 0;
+            if (pctGap > bestGap) {
+              bestGap = pctGap;
+              topPriorityAsset = { asset: a, deficitCents: def };
+            }
+          }
+        }
+        const leftoverCents = Math.max(0, contributionCents - totalAllocatedCents);
+
         const normalizedQuery = searchQuery.trim().toLowerCase();
         const hasActiveFilters =
           normalizedQuery.length > 0 ||
@@ -924,12 +993,37 @@ export function InvestmentsPage({
                     Simulador de Aporte — {meta.label}
                   </div>
                   <div className="text-[11px] text-[var(--text-muted)]">
-                    Digite quanto vai aportar agora para calcular quantas cotas comprar em cada ativo
+                    Modo Buy &amp; Hold (só comprar): distribui seu aporte entre os ativos mais atrás da meta, sem sugerir vendas
                   </div>
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-3">
+                {contributionCents > 0 ? (
+                  <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-muted)]/50 px-2.5 py-1.5 text-[11px]">
+                    <span className="text-[var(--text-muted)]">Todas juntas: </span>
+                    <span className="font-num font-bold text-[var(--accent)]">
+                      {formatCents(totalAllocatedCents, privacyMode)}
+                    </span>
+                    <span className="text-[var(--text-muted)]"> • Sobra: </span>
+                    <span className="font-num font-semibold text-[var(--text-primary)]">
+                      {formatCents(leftoverCents, privacyMode)}
+                    </span>
+                  </div>
+                ) : topPriorityAsset ? (
+                  <div className="rounded-lg border border-[var(--accent)]/35 bg-[var(--accent-soft)]/50 px-2.5 py-1.5 text-[11px]">
+                    <span className="text-[var(--text-secondary)]">1º da fila: </span>
+                    <span className="font-num font-bold text-[var(--accent)]">
+                      {topPriorityAsset.asset.ticker}
+                    </span>
+                    {topPriorityAsset.deficitCents > 0 && (
+                      <span className="text-[var(--text-muted)]">
+                        {" "}
+                        (falta {formatCents(topPriorityAsset.deficitCents, privacyMode)})
+                      </span>
+                    )}
+                  </div>
+                ) : null}
                 <div className="flex items-center gap-2">
                   <span className="text-xs text-[var(--text-secondary)]">Aporte (R$):</span>
                   <Input
@@ -1074,7 +1168,7 @@ export function InvestmentsPage({
                       <th className="px-3.5 py-3 text-right">Qtd</th>
                       <th className="px-3.5 py-3 text-right">Investido</th>
                       <th className="px-3.5 py-3 text-right">Meta (R$)</th>
-                      <th className="px-3.5 py-3 text-right">Comprar / Vender</th>
+                      <th className="px-3.5 py-3 text-right">Sugestão de Aporte</th>
                       <th className="px-3.5 py-3 text-right">Ações</th>
                     </tr>
                   </thead>
@@ -1122,23 +1216,7 @@ export function InvestmentsPage({
                           asset.ceilingPriceCents > 0 &&
                           asset.currentPriceCents > asset.ceilingPriceCents;
 
-                        let deltaShares = 0;
-                        if (asset.currentPriceCents > 0) {
-                          const diffCents = targetValueCents - investedCents;
-                          if (diffCents > 0) {
-                            if (respectCeiling && aboveCeiling) {
-                              deltaShares = 0;
-                            } else {
-                              deltaShares = Math.floor(
-                                diffCents / asset.currentPriceCents,
-                              );
-                            }
-                          } else if (diffCents < 0) {
-                            deltaShares = Math.ceil(
-                              diffCents / asset.currentPriceCents,
-                            );
-                          }
-                        }
+                        const buyShares = suggestedSharesById.get(asset.id) ?? 0;
 
                         return (
                           <tr
@@ -1262,18 +1340,24 @@ export function InvestmentsPage({
                               {formatCents(targetValueCents, privacyMode)}
                             </td>
                             <td className="font-num whitespace-nowrap px-3.5 py-2.5 text-right text-xs font-bold">
-                              {aboveCeiling && respectCeiling && effectiveStatus === "Comprar" && targetValueCents > investedCents ? (
+                              {effectiveStatus === "Evitar" ? (
+                                <span className="text-[var(--danger)]/80">Evitar</span>
+                              ) : effectiveStatus === "Aguardar" ? (
+                                <span className="text-[var(--text-muted)]">Manter</span>
+                              ) : aboveCeiling && respectCeiling ? (
                                 <Badge tone="warning">Acima teto</Badge>
-                              ) : deltaShares > 0 ? (
-                                <span className="text-[var(--accent)]">
-                                  +{deltaShares} cotas
-                                </span>
-                              ) : deltaShares < 0 ? (
-                                <span className="text-[var(--danger)]">
-                                  {deltaShares} cotas
-                                </span>
+                              ) : contributionCents > 0 ? (
+                                buyShares > 0 ? (
+                                  <span className="text-[var(--accent)]">
+                                    +{buyShares} {buyShares === 1 ? "cota" : "cotas"}
+                                  </span>
+                                ) : (
+                                  <span className="text-[var(--text-muted)]">Manter</span>
+                                )
+                              ) : topPriorityAsset?.asset.id === asset.id ? (
+                                <Badge tone="positive">★ Prioridade #1</Badge>
                               ) : (
-                                <span className="text-[var(--text-muted)]">0</span>
+                                <span className="text-[var(--text-muted)]">—</span>
                               )}
                             </td>
                             <td className="whitespace-nowrap px-3.5 py-2.5 text-right">
