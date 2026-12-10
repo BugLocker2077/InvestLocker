@@ -205,14 +205,28 @@ export function SettingsPage({
     }
   };
 
+  const fileToBase64 = async (file: File): Promise<string> => {
+    const buf = await file.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let binary = "";
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    }
+    return btoa(binary);
+  };
+
   const handleImportB3File = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
     setBackupMsg(null);
     try {
-      const text = await readTextSmartEncoding(file);
-      const preview = await api.previewB3PositionsCsv(text);
+      const lower = file.name.toLowerCase();
+      const preview =
+        lower.endsWith(".xlsx") || lower.endsWith(".xls")
+          ? await api.previewB3PositionsXlsx(await fileToBase64(file))
+          : await api.previewB3PositionsCsv(await readTextSmartEncoding(file));
       setB3PreviewItems(
         preview.map((item) => ({
           ticker: item.ticker,
@@ -1185,22 +1199,22 @@ export function SettingsPage({
             </div>
           </div>
 
-          {/* B3 Investor Area Position CSV Importer */}
+          {/* B3 Investor Area Position Excel/CSV Importer */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[var(--bg-muted)]/50 p-3.5">
             <div className="min-w-0">
               <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
-                Importar Posição da Área do Investidor B3 (.CSV)
+                Importar Posição da Área do Investidor B3 (.XLSX / .CSV)
                 <Badge tone="neutral">Escolha por ativo</Badge>
               </div>
               <div className="text-[11px] text-[var(--text-muted)]">
-                Lê sua posição da B3 e abre uma tela de revisão para você escolher em qual sub-carteira cada ativo entra (ou ignorar)
+                Lê direto o Excel (.xlsx) baixado da B3 (todas as abas) e abre uma tela para escolher a sub-carteira de cada ativo
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <input
                 ref={b3InputRef}
                 type="file"
-                accept=".csv,text/csv"
+                accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
                 onChange={handleImportB3File}
                 className="hidden"
               />
@@ -1210,7 +1224,7 @@ export function SettingsPage({
                 onClick={() => b3InputRef.current?.click()}
               >
                 <Upload className="h-3.5 w-3.5" />
-                Importar B3 (.CSV)
+                Importar B3 (.XLSX)
               </Button>
             </div>
           </div>
@@ -1341,7 +1355,7 @@ export function SettingsPage({
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                  InvestLocker v0.2.1
+                  InvestLocker v0.2.2
                 </h2>
                 <Badge tone="neutral">AGPL-3.0</Badge>
               </div>

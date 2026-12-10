@@ -85,7 +85,7 @@ const GUIDE_SECTIONS: {
       "Informe o Preço Médio (PM) no ativo para ver automaticamente o Lucro/Prejuízo real (R$ e %) por ativo e por sub-carteira.",
       "Na sub-carteira Cripto, digite BTC, ETH, SOL, USDT etc. para buscar a cotação ao vivo em BRL via Binance/CoinGecko.",
       "As cotações (BCB, Dólar, B3 e Cripto) atualizam automaticamente em segundo plano ao abrir o app (a cada 30 min) — você pode desligar em Configurações.",
-      "Na aba Proventos, importe o CSV de Proventos da Área do Investidor B3 ou lance manualmente para ver o calendário mensal e maiores pagadores.",
+      "Na aba Proventos, importe o Excel (.xlsx) ou CSV de Proventos da Área do Investidor B3, ou lance manualmente para ver o calendário mensal e maiores pagadores.",
       "Use a barra de filtros em cada sub-carteira para buscar por ticker/nome, filtrar por Status ou 'Abaixo do Teto' e ordenar os ativos.",
       "Digite um valor em 'Aporte (R$)' no Simulador para calcular quantas cotas comprar de cada ativo respeitando o Preço Teto.",
     ],

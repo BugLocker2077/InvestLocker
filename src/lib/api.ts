@@ -338,6 +338,12 @@ export const api = {
       { csvContent },
     ),
 
+  importB3DividendsXlsx: (fileBase64: string) =>
+    invoke<{ imported: number; duplicates: number; skipped: number }>(
+      "import_b3_dividends_xlsx",
+      { fileBase64 },
+    ),
+
   getLockStatus: () =>
     isTauriRuntime()
       ? invoke<{ enabled: boolean }>("get_lock_status")
@@ -382,8 +388,8 @@ export const api = {
     isTauriRuntime()
       ? invoke<UpdateCheckResult>("check_for_updates")
       : Promise.resolve<UpdateCheckResult>({
-          currentVersion: "0.2.1",
-          latestVersion: "0.2.1",
+          currentVersion: "0.2.2",
+          latestVersion: "0.2.2",
           updateAvailable: false,
           releaseUrl: "https://github.com/BugLocker2077/InvestLocker/releases",
           downloadUrl: null,
@@ -427,6 +433,18 @@ export const api = {
         existingPortfolio: PortfolioId | null;
       }[]
     >("preview_b3_positions_csv", { csvContent }),
+
+  previewB3PositionsXlsx: (fileBase64: string) =>
+    invoke<
+      {
+        ticker: string;
+        name: string;
+        quantity: number;
+        priceCents: number;
+        suggestedPortfolio: PortfolioId;
+        existingPortfolio: PortfolioId | null;
+      }[]
+    >("preview_b3_positions_xlsx", { fileBase64 }),
 
   commitB3PositionsImport: (
     items: {

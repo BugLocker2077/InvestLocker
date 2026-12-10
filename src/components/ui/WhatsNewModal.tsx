@@ -2,7 +2,7 @@ import { Heart, Sparkles } from "lucide-react";
 import { BrandLogo } from "@/components/brand/BrandLogo";
 import { Badge, Button, Modal } from "@/components/ui/primitives";
 
-export const APP_VERSION = "0.2.1";
+export const APP_VERSION = "0.2.2";
 export const WHATS_NEW_STORAGE_KEY = "investlocker:lastSeenVersion";
 
 interface ReleaseHighlight {
@@ -11,6 +11,20 @@ interface ReleaseHighlight {
 }
 
 const RELEASE_HIGHLIGHTS: Record<string, ReleaseHighlight[]> = {
+  "0.2.2": [
+    {
+      title: "Importação nativa de Excel (.xlsx) da B3!",
+      desc: "Agora você pode importar o arquivo .xlsx baixado direto da Área do Investidor B3 (tanto Posição quanto Proventos), sem precisar converter para CSV.",
+    },
+    {
+      title: "Leitura automática de todas as abas da B3",
+      desc: "O app lê Ações, FIIs, Renda Fixa e Tesouro Direto de uma vez, ignora linhas de Total e abre a tela para escolher em qual sub-carteira cada ativo entra.",
+    },
+    {
+      title: "Cotações automáticas ao abrir",
+      desc: "Dólar, BCB, B3 e Cripto atualizam sozinhos em segundo plano ao abrir o app (com intervalo mínimo de 30 min).",
+    },
+  ],
   "0.2.1": [
     {
       title: "Cotações automáticas ao abrir",

@@ -76,8 +76,10 @@ pub fn run() {
             importers::import_ofx_statement,
             importers::import_b3_positions_csv,
             importers::preview_b3_positions_csv,
+            importers::preview_b3_positions_xlsx,
             importers::commit_b3_positions_import,
             importers::import_b3_dividends_csv,
+            importers::import_b3_dividends_xlsx,
         ])
         .run(tauri::generate_context!())
         .expect("Erro ao executar InvestLocker");

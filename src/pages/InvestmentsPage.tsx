@@ -191,11 +191,23 @@ export function InvestmentsPage({
     setDivImportMsg(null);
     try {
       const buf = await file.arrayBuffer();
-      let text = new TextDecoder("utf-8", { fatal: false }).decode(buf);
-      if (text.includes("\uFFFD")) {
-        text = new TextDecoder("windows-1252").decode(buf);
+      const lower = file.name.toLowerCase();
+      let res: { imported: number; duplicates: number; skipped: number };
+      if (lower.endsWith(".xlsx") || lower.endsWith(".xls")) {
+        const bytes = new Uint8Array(buf);
+        let binary = "";
+        const chunk = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunk) {
+          binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+        }
+        res = await api.importB3DividendsXlsx(btoa(binary));
+      } else {
+        let text = new TextDecoder("utf-8", { fatal: false }).decode(buf);
+        if (text.includes("\uFFFD")) {
+          text = new TextDecoder("windows-1252").decode(buf);
+        }
+        res = await api.importB3DividendsCsv(text);
       }
-      const res = await api.importB3DividendsCsv(text);
       await loadDividends();
       setDivImportMsg(
         `Proventos B3 importados: ${res.imported} novo(s), ${res.duplicates} duplicado(s) ignorado(s), ${res.skipped} linha(s) pulada(s).`,
@@ -565,7 +577,7 @@ export function InvestmentsPage({
             <input
               ref={b3DivInputRef}
               type="file"
-              accept=".csv"
+              accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
               className="hidden"
               onChange={(e) => {
                 const f = e.target.files?.[0];
@@ -579,7 +591,7 @@ export function InvestmentsPage({
               onClick={() => b3DivInputRef.current?.click()}
             >
               <Upload className="h-3.5 w-3.5" />
-              Importar Proventos B3 (.csv)
+              Importar Proventos B3 (.xlsx)
             </Button>
             <Button size="sm" onClick={() => setDivModalOpen(true)}>
               <Plus className="h-3.5 w-3.5" />
