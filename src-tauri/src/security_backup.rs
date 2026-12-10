@@ -58,7 +58,15 @@ pub struct UpdateCheckResult {
     pub latest_version: String,
     pub update_available: bool,
     pub release_url: String,
+    pub download_url: Option<String>,
+    pub asset_name: Option<String>,
     pub notes: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GithubReleaseAsset {
+    name: String,
+    browser_download_url: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -66,6 +74,8 @@ struct GithubReleaseApi {
     tag_name: String,
     html_url: String,
     body: Option<String>,
+    #[serde(default)]
+    assets: Vec<GithubReleaseAsset>,
 }
 
 fn parse_semver_tuple(v: &str) -> (u32, u32, u32) {
@@ -104,6 +114,8 @@ pub async fn check_for_updates() -> Result<UpdateCheckResult, String> {
             latest_version: current,
             update_available: false,
             release_url: "https://github.com/BugLocker2077/InvestLocker/releases".to_string(),
+            download_url: None,
+            asset_name: None,
             notes: Some("Nenhum release publicado ainda no GitHub.".to_string()),
         });
     }
@@ -121,13 +133,146 @@ pub async fn check_for_updates() -> Result<UpdateCheckResult, String> {
         .to_string();
     let update_available = parse_semver_tuple(&latest_clean) > parse_semver_tuple(&current);
 
+    let preferred_asset = rel
+        .assets
+        .iter()
+        .find(|a| {
+            let lower = a.name.to_lowercase();
+            lower.ends_with("setup.exe") || lower.ends_with(".exe")
+        })
+        .or_else(|| {
+            rel.assets
+                .iter()
+                .find(|a| a.name.to_lowercase().ends_with(".msi"))
+        });
+
     Ok(UpdateCheckResult {
         current_version: current,
         latest_version: latest_clean,
         update_available,
         release_url: rel.html_url,
+        download_url: preferred_asset.map(|a| a.browser_download_url.clone()),
+        asset_name: preferred_asset.map(|a| a.name.clone()),
         notes: rel.body,
     })
+}
+
+#[tauri::command]
+pub fn open_external_url(url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    if !(trimmed.starts_with("https://")
+        || trimmed.starts_with("http://")
+        || trimmed.starts_with("mailto:"))
+    {
+        return Err("URL externa inválida.".to_string());
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", trimmed])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("Falha ao abrir navegador: {}", e))?;
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(trimmed)
+            .spawn()
+            .map_err(|e| format!("Falha ao abrir navegador: {}", e))?;
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(trimmed)
+            .spawn()
+            .map_err(|e| format!("Falha ao abrir navegador: {}", e))?;
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn download_and_install_update(
+    app: tauri::AppHandle,
+    download_url: String,
+    asset_name: Option<String>,
+) -> Result<String, String> {
+    let trimmed = download_url.trim();
+    let allowed = trimmed.starts_with("https://github.com/BugLocker2077/InvestLocker/")
+        || trimmed.starts_with("https://objects.githubusercontent.com/")
+        || trimmed.starts_with("https://release-assets.githubusercontent.com/");
+    if !allowed {
+        return Err("URL de download não pertence ao repositório oficial InvestLocker.".to_string());
+    }
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(180))
+        .user_agent("InvestLocker-Updater/0.1")
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let resp = client
+        .get(trimmed)
+        .send()
+        .await
+        .map_err(|e| format!("Erro ao baixar atualização: {}", e))?;
+
+    if !resp.status().is_success() {
+        return Err(format!(
+            "Falha no download (HTTP {}). Tente abrir no GitHub.",
+            resp.status().as_u16()
+        ));
+    }
+
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| format!("Erro ao ler arquivo baixado: {}", e))?;
+
+    if bytes.len() < 100_000 {
+        return Err("Arquivo baixado parece incompleto. Tente novamente ou baixe pelo GitHub.".to_string());
+    }
+
+    let safe_name = asset_name
+        .as_deref()
+        .and_then(|n| std::path::Path::new(n).file_name())
+        .and_then(|n| n.to_str())
+        .filter(|n| {
+            let l = n.to_lowercase();
+            l.ends_with(".exe") || l.ends_with(".msi")
+        })
+        .unwrap_or("InvestLocker-update-setup.exe");
+
+    let dest_path = std::env::temp_dir().join(safe_name);
+    std::fs::write(&dest_path, &bytes)
+        .map_err(|e| format!("Falha ao salvar instalador em temp: {}", e))?;
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let path_str = dest_path.to_string_lossy().to_string();
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", &path_str])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("Falha ao iniciar o instalador: {}", e))?;
+    }
+
+    // Close InvestLocker shortly after launching the installer so files can be updated cleanly
+    let app_handle = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(700));
+        app_handle.exit(0);
+    });
+
+    Ok(format!("Instalador {} iniciado.", safe_name))
 }
 
 #[tauri::command]

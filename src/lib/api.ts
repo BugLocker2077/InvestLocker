@@ -359,12 +359,27 @@ export const api = {
     isTauriRuntime()
       ? invoke<UpdateCheckResult>("check_for_updates")
       : Promise.resolve<UpdateCheckResult>({
-          currentVersion: "0.1.1",
-          latestVersion: "0.1.1",
+          currentVersion: "0.1.2",
+          latestVersion: "0.1.2",
           updateAvailable: false,
           releaseUrl: "https://github.com/BugLocker2077/InvestLocker/releases",
+          downloadUrl: null,
+          assetName: null,
           notes: "Modo preview no navegador.",
         }),
+
+  openExternalUrl: (url: string) =>
+    isTauriRuntime()
+      ? invoke<void>("open_external_url", { url })
+      : Promise.resolve(void window.open(url, "_blank", "noopener,noreferrer")),
+
+  downloadAndInstallUpdate: (downloadUrl: string, assetName?: string | null) =>
+    isTauriRuntime()
+      ? invoke<string>("download_and_install_update", {
+          downloadUrl,
+          assetName: assetName ?? null,
+        })
+      : Promise.reject(new Error("Instalação automática disponível apenas no app desktop.")),
 
   importOfxStatement: (ofxContent: string) =>
     invoke<{ imported: number; duplicates: number; skipped: number }>(

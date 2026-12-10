@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowUpCircle, EyeOff, Lock, RefreshCw, Search, X } from "lucide-react";
+import {
+  ArrowUpCircle,
+  Download,
+  ExternalLink,
+  EyeOff,
+  Loader2,
+  Lock,
+  RefreshCw,
+  Search,
+  X,
+} from "lucide-react";
 import { InteractiveTour, TOUR_STEPS } from "@/components/guide/InteractiveTour";
 import { CommandPalette } from "@/components/layout/CommandPalette";
 import { Sidebar } from "@/components/layout/Sidebar";
@@ -114,6 +124,35 @@ function AppShell() {
   const [isLocked, setIsLocked] = useState(false);
   const [lockChecked, setLockChecked] = useState(false);
   const [updateBanner, setUpdateBanner] = useState<UpdateCheckResult | null>(null);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
+
+  const handleInstallUpdate = async (info: UpdateCheckResult) => {
+    if (!info.downloadUrl) {
+      try {
+        await api.openExternalUrl(info.releaseUrl);
+      } catch (err) {
+        showToast(String(err));
+      }
+      return;
+    }
+    setInstallingUpdate(true);
+    showToast(`Baixando InvestLocker v${info.latestVersion}...`);
+    try {
+      await api.downloadAndInstallUpdate(info.downloadUrl, info.assetName);
+      showToast("Instalador iniciado! O InvestLocker será fechado para atualizar.");
+    } catch (err) {
+      showToast(String(err));
+      setInstallingUpdate(false);
+    }
+  };
+
+  const handleOpenExternal = async (url: string) => {
+    try {
+      await api.openExternalUrl(url);
+    } catch (err) {
+      showToast(String(err));
+    }
+  };
 
   useEffect(() => {
     try {
@@ -606,25 +645,41 @@ function AppShell() {
         />
 
         {updateBanner && (
-          <div className="flex items-center justify-between gap-3 border-b border-[var(--accent)]/40 bg-[var(--accent-soft)] px-6 py-2 text-xs">
-            <div className="flex items-center gap-2 text-[var(--text-primary)]">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--accent)]/40 bg-[var(--accent-soft)] px-6 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2.5 text-[var(--text-primary)]">
               <ArrowUpCircle className="h-4 w-4 shrink-0 text-[var(--accent)]" />
               <span>
                 Nova versão <strong>v{updateBanner.latestVersion}</strong> disponível
                 (atual: v{updateBanner.currentVersion}).
               </span>
-              <a
-                href={updateBanner.releaseUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="font-semibold text-[var(--accent)] underline"
+              {updateBanner.downloadUrl && (
+                <button
+                  type="button"
+                  disabled={installingUpdate}
+                  onClick={() => void handleInstallUpdate(updateBanner)}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent)] px-2.5 py-1 text-[11px] font-semibold text-[#04140e] transition-opacity hover:opacity-90 disabled:opacity-60 cursor-pointer"
+                >
+                  {installingUpdate ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Download className="h-3 w-3" />
+                  )}
+                  {installingUpdate ? "Baixando instalador..." : "Baixar e instalar agora"}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void handleOpenExternal(updateBanner.releaseUrl)}
+                className="inline-flex items-center gap-1 font-semibold text-[var(--accent)] hover:underline cursor-pointer"
               >
-                Baixar atualização
-              </a>
+                <ExternalLink className="h-3 w-3" />
+                Ver no GitHub
+              </button>
             </div>
             <button
               onClick={() => setUpdateBanner(null)}
-              className="rounded p-0.5 text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] cursor-pointer"
+              disabled={installingUpdate}
+              className="rounded p-0.5 text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] cursor-pointer disabled:opacity-40"
               title="Dispensar aviso"
             >
               <X className="h-3.5 w-3.5" />

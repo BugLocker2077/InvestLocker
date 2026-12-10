@@ -155,8 +155,11 @@ export function SettingsPage({
   const [b3StockPortfolio, setB3StockPortfolio] = useState<PortfolioId>("acoes_dividendos");
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
   const [updateMsg, setUpdateMsg] = useState<string | null>(null);
   const [updateUrl, setUpdateUrl] = useState<string | null>(null);
+  const [updateDownloadUrl, setUpdateDownloadUrl] = useState<string | null>(null);
+  const [updateAssetName, setUpdateAssetName] = useState<string | null>(null);
   const ilockInputRef = useRef<HTMLInputElement>(null);
   const csvInputRef = useRef<HTMLInputElement>(null);
   const ofxInputRef = useRef<HTMLInputElement>(null);
@@ -209,6 +212,8 @@ export function SettingsPage({
     setCheckingUpdate(true);
     setUpdateMsg(null);
     setUpdateUrl(null);
+    setUpdateDownloadUrl(null);
+    setUpdateAssetName(null);
     try {
       const res = await api.checkForUpdates();
       if (res.updateAvailable) {
@@ -216,6 +221,8 @@ export function SettingsPage({
           `Nova versão disponível: v${res.latestVersion} (você está na v${res.currentVersion}).`,
         );
         setUpdateUrl(res.releaseUrl);
+        setUpdateDownloadUrl(res.downloadUrl ?? null);
+        setUpdateAssetName(res.assetName ?? null);
       } else {
         setUpdateMsg(
           `Você já está na versão mais recente (v${res.currentVersion}).`,
@@ -225,6 +232,27 @@ export function SettingsPage({
       setUpdateMsg(String(err));
     } finally {
       setCheckingUpdate(false);
+    }
+  };
+
+  const handleInstallUpdateNow = async () => {
+    if (!updateDownloadUrl) return;
+    setInstallingUpdate(true);
+    setUpdateMsg("Baixando instalador oficial do GitHub... aguarde.");
+    try {
+      await api.downloadAndInstallUpdate(updateDownloadUrl, updateAssetName);
+      setUpdateMsg("Instalador iniciado! O InvestLocker será fechado para concluir a atualização.");
+    } catch (err) {
+      setUpdateMsg(String(err));
+      setInstallingUpdate(false);
+    }
+  };
+
+  const handleOpenExternalLink = async (url: string) => {
+    try {
+      await api.openExternalUrl(url);
+    } catch (err) {
+      setUpdateMsg(String(err));
     }
   };
 
@@ -1241,20 +1269,30 @@ export function SettingsPage({
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                  InvestLocker v0.1.1
+                  InvestLocker v0.1.2
                 </h2>
                 <Badge tone="neutral">AGPL-3.0</Badge>
               </div>
               <p className="mt-0.5 text-xs text-[var(--text-muted)]">
                 Criado por{" "}
-                <a
-                  href="mailto:LostByteX@gmail.com"
+                <button
+                  type="button"
+                  onClick={() => void handleOpenExternalLink("mailto:LostByteX@gmail.com")}
                   title="Enviar e-mail para LostByteX@gmail.com"
-                  className="font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--accent)] hover:underline"
+                  className="font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--accent)] hover:underline cursor-pointer"
                 >
                   BugLocker
-                </a>{" "}
-                • github.com/BugLocker2077/InvestLocker
+                </button>{" "}
+                •{" "}
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleOpenExternalLink("https://github.com/BugLocker2077/InvestLocker")
+                  }
+                  className="transition-colors hover:text-[var(--accent)] hover:underline cursor-pointer"
+                >
+                  github.com/BugLocker2077/InvestLocker
+                </button>
               </p>
             </div>
           </div>
@@ -1262,7 +1300,7 @@ export function SettingsPage({
             variant="secondary"
             size="sm"
             onClick={handleCheckUpdates}
-            disabled={checkingUpdate}
+            disabled={checkingUpdate || installingUpdate}
           >
             {checkingUpdate ? "Verificando..." : "Verificar Atualizações"}
           </Button>
@@ -1271,16 +1309,27 @@ export function SettingsPage({
         {updateMsg && (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--bg-muted)]/60 px-3 py-2 text-xs text-[var(--text-secondary)]">
             <span>{updateMsg}</span>
-            {updateUrl && (
-              <a
-                href={updateUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="font-semibold text-[var(--accent)] underline"
-              >
-                Abrir Release no GitHub
-              </a>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {updateDownloadUrl && (
+                <Button
+                  size="sm"
+                  onClick={handleInstallUpdateNow}
+                  disabled={installingUpdate}
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  {installingUpdate ? "Baixando..." : "Baixar e instalar agora"}
+                </Button>
+              )}
+              {updateUrl && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void handleOpenExternalLink(updateUrl)}
+                >
+                  Abrir Release no GitHub
+                </Button>
+              )}
+            </div>
           </div>
         )}
       </Card>

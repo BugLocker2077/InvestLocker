@@ -68,6 +68,8 @@ pub fn run() {
             security_backup::export_transactions_csv,
             security_backup::import_transactions_csv,
             security_backup::check_for_updates,
+            security_backup::open_external_url,
+            security_backup::download_and_install_update,
             importers::import_ofx_statement,
             importers::import_b3_positions_csv,
         ])

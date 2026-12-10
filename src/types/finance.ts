@@ -39,6 +39,8 @@ export interface UpdateCheckResult {
   latestVersion: string;
   updateAvailable: boolean;
   releaseUrl: string;
+  downloadUrl?: string | null;
+  assetName?: string | null;
   notes?: string | null;
 }
 
