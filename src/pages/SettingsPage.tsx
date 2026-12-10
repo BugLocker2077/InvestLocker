@@ -8,6 +8,7 @@ import {
   Download,
   EyeOff,
   FileSpreadsheet,
+  Info,
   KeyRound,
   LayoutGrid,
   Lock,
@@ -15,13 +16,15 @@ import {
   Plus,
   RotateCcw,
   Shield,
+  Tag,
   Trash2,
+  TrendingUp,
   Upload,
 } from "lucide-react";
 import { BrandLogo } from "@/components/brand/BrandLogo";
 import { MascotAvatar } from "@/components/mascot/MascotAvatar";
 import { MASCOT_META } from "@/components/mascot/mascotEngine";
-import { Badge, Button, Card, Input, Modal, Select } from "@/components/ui/primitives";
+import { Badge, Button, Card, cn, Input, Modal, Select } from "@/components/ui/primitives";
 import { api, DEFAULT_SETTINGS } from "@/lib/api";
 import { formatCents } from "@/lib/format";
 import type {
@@ -124,6 +127,17 @@ const MASCOT_MODES: { id: MascotModeId; label: string }[] = [
   { id: "off", label: "Desativado" },
 ];
 
+type SettingsTabId = "appearance" | "market" | "categories" | "security" | "backup" | "about";
+
+const SETTINGS_TABS: { id: SettingsTabId; label: string; icon: typeof Palette }[] = [
+  { id: "appearance", label: "Aparência", icon: Palette },
+  { id: "market", label: "Mercado", icon: TrendingUp },
+  { id: "categories", label: "Categorias", icon: Tag },
+  { id: "security", label: "Segurança", icon: Shield },
+  { id: "backup", label: "Backup & Dados", icon: Database },
+  { id: "about", label: "Sobre", icon: Info },
+];
+
 export function SettingsPage({
   settings,
   categories,
@@ -138,6 +152,7 @@ export function SettingsPage({
   onUnlockSecretMascots,
   onOpenWhatsNew,
 }: SettingsPageProps) {
+  const [activeTab, setActiveTab] = useState<SettingsTabId>("appearance");
   const [logoClicks, setLogoClicks] = useState(0);
   const [newCatName, setNewCatName] = useState("");
   const [newCatKind, setNewCatKind] = useState<"expense" | "income">("expense");
@@ -503,7 +518,34 @@ export function SettingsPage({
   const incomeCats = categories.filter((c) => c.kind === "income");
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 pb-8">
+    <div className="mx-auto max-w-4xl space-y-5 pb-8">
+      {/* Horizontal Settings Tabs */}
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--border-subtle)] pb-2.5">
+        {SETTINGS_TABS.map((tab) => {
+          const Icon = tab.icon;
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={cn(
+                "flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
+                active
+                  ? "bg-[var(--accent-soft)] text-[var(--accent)]"
+                  : "text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]",
+              )}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* TAB 1: APPEARANCE & DASHBOARD */}
+      {activeTab === "appearance" && (
+      <div className="space-y-6">
       {/* 1. Themes */}
       <Card>
         <div className="mb-4 flex items-center gap-2">
@@ -768,7 +810,12 @@ export function SettingsPage({
           </div>
         </div>
       </Card>
+      </div>
+      )}
 
+      {/* TAB 2: MARKET & QUOTES */}
+      {activeTab === "market" && (
+      <div className="space-y-6">
       {/* 3. Market & Quotes Settings */}
       <Card>
         <h2 className="text-sm font-semibold text-[var(--text-primary)]">
@@ -863,7 +910,12 @@ export function SettingsPage({
           </div>
         </div>
       </Card>
+      </div>
+      )}
 
+      {/* TAB 3: CATEGORIES */}
+      {activeTab === "categories" && (
+      <div className="space-y-6">
       {/* 4. Categories */}
       <Card>
         <h2 className="text-sm font-semibold text-[var(--text-primary)]">
@@ -957,7 +1009,12 @@ export function SettingsPage({
           </div>
         </div>
       </Card>
+      </div>
+      )}
 
+      {/* TAB 4: SECURITY */}
+      {activeTab === "security" && (
+      <div className="space-y-6">
       {/* 5. Vault Security (PIN / Password Lock) */}
       <Card>
         <div className="mb-4 flex items-center justify-between gap-2">
@@ -1074,7 +1131,12 @@ export function SettingsPage({
           </p>
         )}
       </Card>
+      </div>
+      )}
 
+      {/* TAB 5: BACKUP, IMPORTERS & DATA */}
+      {activeTab === "backup" && (
+      <div className="space-y-6">
       {/* 6. Encrypted Backup (.ilock) & CSV Import/Export */}
       <Card>
         <div className="mb-4 flex items-center gap-2">
@@ -1357,7 +1419,12 @@ export function SettingsPage({
           </div>
         </div>
       </Card>
+      </div>
+      )}
 
+      {/* TAB 6: ABOUT & UPDATES */}
+      {activeTab === "about" && (
+      <div className="space-y-6">
       {/* 8. About & Updates */}
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -1380,7 +1447,7 @@ export function SettingsPage({
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                  InvestLocker v0.2.4
+                  InvestLocker v0.2.5
                 </h2>
                 <Badge tone="neutral">AGPL-3.0</Badge>
               </div>
@@ -1455,6 +1522,8 @@ export function SettingsPage({
           </div>
         )}
       </Card>
+      </div>
+      )}
 
       {/* B3 Per-Asset Portfolio Mapping Modal */}
       <Modal

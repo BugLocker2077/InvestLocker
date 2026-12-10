@@ -24,6 +24,7 @@ src-tauri/target/
 investlocker-*.csv
 
 # Local AI assistant context (keep local only)
+AGENTS.md
 ANTIGRAVITY.md
 
 # Editor

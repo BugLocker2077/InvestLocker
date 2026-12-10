@@ -389,8 +389,8 @@ export const api = {
     isTauriRuntime()
       ? invoke<UpdateCheckResult>("check_for_updates")
       : Promise.resolve<UpdateCheckResult>({
-          currentVersion: "0.2.4",
-          latestVersion: "0.2.4",
+          currentVersion: "0.2.5",
+          latestVersion: "0.2.5",
           updateAvailable: false,
           releaseUrl: "https://github.com/BugLocker2077/InvestLocker/releases",
           downloadUrl: null,

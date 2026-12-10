@@ -2,7 +2,7 @@ import { Heart, Sparkles } from "lucide-react";
 import { BrandLogo } from "@/components/brand/BrandLogo";
 import { Badge, Button, Modal } from "@/components/ui/primitives";
 
-export const APP_VERSION = "0.2.4";
+export const APP_VERSION = "0.2.5";
 export const WHATS_NEW_STORAGE_KEY = "investlocker:lastSeenVersion";
 
 interface ReleaseHighlight {
@@ -11,6 +11,12 @@ interface ReleaseHighlight {
 }
 
 const RELEASE_HIGHLIGHTS: Record<string, ReleaseHighlight[]> = {
+  "0.2.5": [
+    {
+      title: "Configurações organizadas por abas",
+      desc: "Acabou a lista gigante! Agora Configurações está dividida em 6 abas limpas: Aparência, Mercado, Categorias, Segurança, Backup & Dados e Sobre.",
+    },
+  ],
   "0.2.4": [
     {
       title: "Simulador Buy & Hold (Só Comprar)",
