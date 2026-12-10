@@ -48,7 +48,8 @@ export type PortfolioId =
   | "acoes_valorizacao"
   | "acoes_dividendos"
   | "fiis"
-  | "renda_fixa";
+  | "renda_fixa"
+  | "cripto";
 
 export type AssetStatus = "Comprar" | "Aguardar" | "Evitar";
 
@@ -60,6 +61,7 @@ export interface InvestmentAsset {
   status: AssetStatus;
   targetPct: number; // 0.0..=1.0
   currentPriceCents: number;
+  averagePriceCents?: number;
   ceilingPriceCents?: number | null;
   quantity: number;
   currency: string;
@@ -73,9 +75,31 @@ export interface InvestmentAssetInput {
   status: AssetStatus;
   targetPct: number;
   currentPriceCents: number;
+  averagePriceCents?: number;
   ceilingPriceCents?: number | null;
   quantity: number;
   currency?: string;
+}
+
+export interface DividendEvent {
+  id: number;
+  ticker: string;
+  assetName: string;
+  eventType: string;
+  paymentDate: string; // YYYY-MM-DD
+  quantity: number;
+  unitValueCents: number;
+  totalCents: number;
+}
+
+export interface DividendEventInput {
+  ticker: string;
+  assetName: string;
+  eventType: string;
+  paymentDate: string;
+  quantity: number;
+  unitValueCents: number;
+  totalCents: number;
 }
 
 export interface MarketIndicator {
@@ -129,6 +153,7 @@ export interface TransactionInput {
 
 export interface RecurringExpense {
   id: number;
+  kind?: "expense" | "income";
   description: string;
   category: string;
   amountCents: number;
@@ -137,6 +162,7 @@ export interface RecurringExpense {
 }
 
 export interface RecurringExpenseInput {
+  kind?: "expense" | "income";
   description: string;
   category: string;
   amountCents: number;

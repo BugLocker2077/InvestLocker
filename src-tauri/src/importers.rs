@@ -440,3 +440,206 @@ pub fn import_b3_positions_csv(
         skipped,
     })
 }
+
+/* =========================================================
+   3. B3 INVESTOR AREA DIVIDENDS / PROVENTOS (.CSV) IMPORTER
+   ========================================================= */
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct B3DividendsImportResult {
+    pub imported: usize,
+    pub duplicates: usize,
+    pub skipped: usize,
+}
+
+fn normalize_br_date(raw: &str) -> Option<String> {
+    let s = raw.trim();
+    if s.len() >= 10 && s.as_bytes()[4] == b'-' && s.as_bytes()[7] == b'-' {
+        return Some(s[..10].to_string());
+    }
+    let parts: Vec<&str> = s.split('/').collect();
+    if parts.len() == 3 {
+        let d = parts[0].trim().parse::<u32>().ok()?;
+        let m = parts[1].trim().parse::<u32>().ok()?;
+        let y = parts[2].trim().parse::<u32>().ok()?;
+        if (1..=31).contains(&d) && (1..=12).contains(&m) && y >= 2000 {
+            return Some(format!("{:04}-{:02}-{:02}", y, m, d));
+        }
+    }
+    None
+}
+
+fn normalize_event_type(raw: &str) -> String {
+    let lower = raw.trim().to_lowercase();
+    if lower.contains("juros") || lower.contains("jcp") {
+        "JCP".to_string()
+    } else if lower.contains("rendimento") {
+        "Rendimento".to_string()
+    } else if lower.contains("dividendo") {
+        "Dividendo".to_string()
+    } else if raw.trim().is_empty() {
+        "Provento".to_string()
+    } else {
+        raw.trim().to_string()
+    }
+}
+
+#[tauri::command]
+pub fn import_b3_dividends_csv(
+    state: State<DbState>,
+    csv_content: String,
+) -> Result<B3DividendsImportResult, String> {
+    let conn = state.0.lock().map_err(|e| e.to_string())?;
+    let mut lines = csv_content
+        .lines()
+        .map(|l| l.trim().trim_start_matches('\u{FEFF}'))
+        .filter(|l| !l.is_empty());
+
+    let Some(header_line) = lines.next() else {
+        return Err("Arquivo CSV de proventos vazio.".to_string());
+    };
+
+    let sep = if header_line.matches(';').count() >= header_line.matches(',').count() {
+        ';'
+    } else {
+        ','
+    };
+
+    let headers: Vec<String> = header_line
+        .split(sep)
+        .map(|h| h.trim().trim_matches('"').to_lowercase())
+        .collect();
+
+    let find_col = |needles: &[&str]| -> Option<usize> {
+        headers
+            .iter()
+            .position(|h| needles.iter().any(|n| h.contains(n)))
+    };
+
+    let idx_product = find_col(&["produto", "ativo", "papel", "ticker", "código", "codigo"]);
+    let idx_date = find_col(&["pagamento", "data"]);
+    let idx_event = find_col(&["tipo de evento", "evento", "tipo"]);
+    let idx_qty = find_col(&["quantidade", "qtd"]);
+    let idx_unit = find_col(&["preço unitário", "preco unitario", "valor unitário", "unitario"]);
+    let idx_total = find_col(&["valor líquido", "valor liquido", "valor total", "total", "líquido", "liquido"]);
+
+    if idx_product.is_none() || idx_date.is_none() || idx_total.is_none() {
+        return Err(
+            "Cabeçalho de Proventos B3 não reconhecido. Esperado colunas como Produto, Pagamento e Valor líquido."
+                .to_string(),
+        );
+    }
+
+    let mut imported = 0usize;
+    let mut duplicates = 0usize;
+    let mut skipped = 0usize;
+
+    for line in lines {
+        let cols: Vec<&str> = line
+            .split(sep)
+            .map(|c| c.trim().trim_matches('"'))
+            .collect();
+        if cols.len() < 3 {
+            skipped += 1;
+            continue;
+        }
+
+        let raw_product = idx_product.and_then(|i| cols.get(i)).copied().unwrap_or("");
+        let (ticker, asset_name) = if raw_product.contains(" - ") {
+            let mut parts = raw_product.splitn(2, " - ");
+            let t = parts.next().unwrap_or("").trim().to_uppercase();
+            let n = parts.next().unwrap_or("").trim().to_string();
+            (t, n)
+        } else {
+            let t = raw_product.trim().to_uppercase();
+            (t.clone(), t)
+        };
+
+        if ticker.len() < 3 {
+            skipped += 1;
+            continue;
+        }
+
+        let Some(payment_date) = idx_date
+            .and_then(|i| cols.get(i))
+            .and_then(|v| normalize_br_date(v))
+        else {
+            skipped += 1;
+            continue;
+        };
+
+        let total_cents = idx_total
+            .and_then(|i| cols.get(i))
+            .and_then(|v| parse_br_number(v))
+            .map(|v| (v * 100.0).round() as i64)
+            .unwrap_or(0);
+
+        if total_cents <= 0 {
+            skipped += 1;
+            continue;
+        }
+
+        let qty = idx_qty
+            .and_then(|i| cols.get(i))
+            .and_then(|v| parse_br_number(v))
+            .unwrap_or(0.0);
+
+        let unit_value_cents = idx_unit
+            .and_then(|i| cols.get(i))
+            .and_then(|v| parse_br_number(v))
+            .map(|v| (v * 100.0).round() as i64)
+            .unwrap_or_else(|| {
+                if qty > 0.0 {
+                    ((total_cents as f64) / qty).round() as i64
+                } else {
+                    0
+                }
+            });
+
+        let event_type = normalize_event_type(
+            idx_event.and_then(|i| cols.get(i)).copied().unwrap_or(""),
+        );
+
+        let ext_id = format!(
+            "b3div:{}:{}:{}:{}",
+            ticker, payment_date, event_type, total_cents
+        );
+
+        let exists: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM dividend_events WHERE external_id = ?1",
+                params![ext_id],
+                |row| row.get(0),
+            )
+            .unwrap_or(0);
+
+        if exists > 0 {
+            duplicates += 1;
+            continue;
+        }
+
+        conn.execute(
+            "INSERT INTO dividend_events (ticker, asset_name, event_type, payment_date, quantity, unit_value_cents, total_cents, external_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                ticker,
+                asset_name,
+                event_type,
+                payment_date,
+                qty,
+                unit_value_cents,
+                total_cents,
+                ext_id,
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        imported += 1;
+    }
+
+    Ok(B3DividendsImportResult {
+        imported,
+        duplicates,
+        skipped,
+    })
+}

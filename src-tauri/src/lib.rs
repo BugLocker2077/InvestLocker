@@ -56,6 +56,9 @@ pub fn run() {
             investments::list_market_indicators,
             investments::refresh_market_data,
             investments::lookup_ticker,
+            investments::list_dividend_events,
+            investments::create_dividend_event,
+            investments::delete_dividend_event,
             security_backup::get_lock_status,
             security_backup::set_app_lock,
             security_backup::verify_app_lock,
@@ -72,6 +75,7 @@ pub fn run() {
             security_backup::download_and_install_update,
             importers::import_ofx_statement,
             importers::import_b3_positions_csv,
+            importers::import_b3_dividends_csv,
         ])
         .run(tauri::generate_context!())
         .expect("Erro ao executar InvestLocker");

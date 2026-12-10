@@ -51,14 +51,15 @@ const GUIDE_SECTIONS: {
     ],
   },
   {
-    title: "3. Despesas Fixas / Recorrentes",
+    title: "3. Fixos & Recorrentes (Receitas e Despesas)",
     page: "recurring",
     icon: Repeat,
     summary:
-      "Cadastre assinaturas, aluguel, internet e custos mensais contínuos uma única vez.",
+      "Cadastre Salário, Vale Alimentação, assinaturas, aluguel e contas mensais contínuas.",
     bullets: [
-      "Defina o Mês de Início e deixe o Mês de Fim em branco para despesas contínuas.",
-      "Ao cancelar um serviço, preencha o Mês de Fim para encerrar nos meses futuros sem perder o histórico.",
+      "Escolha entre Receita Fixa (Salário, VA, aluguel recebido) ou Despesa Fixa (assinaturas, aluguel, internet).",
+      "Tudo que estiver ativo entra automaticamente no Resumo Mensal e na Projeção de até 60 meses.",
+      "Ao cancelar um serviço ou encerrar uma renda, preencha o Mês de Fim para encerrar nos meses futuros sem perder o histórico.",
     ],
   },
   {
@@ -74,15 +75,16 @@ const GUIDE_SECTIONS: {
     ],
   },
   {
-    title: "5. Investimentos & Simulador de Aporte",
+    title: "5. Investimentos, Cripto, Preço Médio & Proventos",
     page: "investments",
     icon: TrendingUp,
     summary:
-      "4 sub-carteiras independentes (Valorização, Dividendos, FIIs e Renda Fixa) + cotações B3/BCB.",
+      "5 sub-carteiras independentes (Valorização, Dividendos, FIIs, Renda Fixa e Cripto) + PM e calendário de proventos.",
     bullets: [
       "Cada sub-carteira fecha 100% de % Meta sozinha; a % Efetiva é redistribuída automaticamente apenas entre ativos com status 'Comprar'.",
-      "Clique direto no badge de Status na tabela para alternar entre Comprar, Aguardar e Evitar.",
-      "Ao adicionar um ativo, digite o ticker (ex: BBAS3, KNCR11) para preencher nome e preço automaticamente.",
+      "Informe o Preço Médio (PM) no ativo para ver automaticamente o Lucro/Prejuízo real (R$ e %) por ativo e por sub-carteira.",
+      "Na sub-carteira Cripto, digite BTC, ETH, SOL, USDT etc. para buscar a cotação ao vivo em BRL via Binance/CoinGecko.",
+      "Na aba Proventos, importe o CSV de Proventos da Área do Investidor B3 ou lance manualmente para ver o calendário mensal e maiores pagadores.",
       "Use a barra de filtros em cada sub-carteira para buscar por ticker/nome, filtrar por Status ou 'Abaixo do Teto' e ordenar os ativos.",
       "Digite um valor em 'Aporte (R$)' no Simulador para calcular quantas cotas comprar de cada ativo respeitando o Preço Teto.",
     ],

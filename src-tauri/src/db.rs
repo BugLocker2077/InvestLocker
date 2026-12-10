@@ -149,6 +149,72 @@ fn run_migrations(conn: &Connection) -> Result<()> {
         ",
     )?;
 
+    // Migration v5: recurring income kind, investment average_price_cents + cripto portfolio, dividend_events
+    let has_v5: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM schema_migrations WHERE version = 5",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap_or(0);
+    if has_v5 == 0 {
+        let _ = conn.execute(
+            "ALTER TABLE recurring_expenses ADD COLUMN kind TEXT NOT NULL DEFAULT 'expense'",
+            [],
+        );
+
+        conn.execute_batch(
+            "
+            BEGIN TRANSACTION;
+            CREATE TABLE investment_assets_v5 (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                portfolio TEXT NOT NULL CHECK(portfolio IN ('acoes_valorizacao', 'acoes_dividendos', 'fiis', 'renda_fixa', 'cripto')),
+                name TEXT NOT NULL,
+                ticker TEXT NOT NULL,
+                status TEXT NOT NULL CHECK(status IN ('Comprar', 'Aguardar', 'Evitar')) DEFAULT 'Comprar',
+                target_pct REAL NOT NULL DEFAULT 0.0,
+                current_price_cents INTEGER NOT NULL DEFAULT 0,
+                average_price_cents INTEGER NOT NULL DEFAULT 0,
+                ceiling_price_cents INTEGER,
+                quantity REAL NOT NULL DEFAULT 0.0,
+                currency TEXT NOT NULL DEFAULT 'BRL',
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            INSERT INTO investment_assets_v5 (
+                id, portfolio, name, ticker, status, target_pct,
+                current_price_cents, average_price_cents, ceiling_price_cents,
+                quantity, currency, updated_at
+            )
+            SELECT
+                id, portfolio, name, ticker, status, target_pct,
+                current_price_cents, 0, ceiling_price_cents,
+                quantity, currency, updated_at
+            FROM investment_assets;
+            DROP TABLE investment_assets;
+            ALTER TABLE investment_assets_v5 RENAME TO investment_assets;
+            CREATE INDEX IF NOT EXISTS idx_investment_assets_portfolio ON investment_assets(portfolio);
+
+            CREATE TABLE IF NOT EXISTS dividend_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ticker TEXT NOT NULL,
+                asset_name TEXT NOT NULL DEFAULT '',
+                event_type TEXT NOT NULL DEFAULT 'Dividendo',
+                payment_date TEXT NOT NULL,
+                quantity REAL NOT NULL DEFAULT 0.0,
+                unit_value_cents INTEGER NOT NULL DEFAULT 0,
+                total_cents INTEGER NOT NULL DEFAULT 0,
+                external_id TEXT,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS idx_dividend_events_date ON dividend_events(payment_date);
+            CREATE INDEX IF NOT EXISTS idx_dividend_events_external_id ON dividend_events(external_id);
+
+            INSERT OR IGNORE INTO schema_migrations (version) VALUES (5);
+            COMMIT;
+            ",
+        )?;
+    }
+
     Ok(())
 }
 

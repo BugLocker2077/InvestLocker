@@ -512,17 +512,18 @@ fn collect_backup_payload(conn: &rusqlite::Connection) -> Result<BackupPayload, 
         .map_err(|e| e.to_string())?;
 
     let mut rec_stmt = conn
-        .prepare("SELECT id, description, category, amount_cents, start_month, end_month FROM recurring_expenses ORDER BY id")
+        .prepare("SELECT id, COALESCE(kind, 'expense'), description, category, amount_cents, start_month, end_month FROM recurring_expenses ORDER BY id")
         .map_err(|e| e.to_string())?;
     let recurring_expenses = rec_stmt
         .query_map([], |row| {
             Ok(RecurringExpense {
                 id: row.get(0)?,
-                description: row.get(1)?,
-                category: row.get(2)?,
-                amount_cents: row.get(3)?,
-                start_month: row.get(4)?,
-                end_month: row.get(5)?,
+                kind: row.get(1)?,
+                description: row.get(2)?,
+                category: row.get(3)?,
+                amount_cents: row.get(4)?,
+                start_month: row.get(5)?,
+                end_month: row.get(6)?,
             })
         })
         .map_err(|e| e.to_string())?
@@ -549,7 +550,7 @@ fn collect_backup_payload(conn: &rusqlite::Connection) -> Result<BackupPayload, 
         .map_err(|e| e.to_string())?;
 
     let mut inv_stmt = conn
-        .prepare("SELECT id, portfolio, name, ticker, status, target_pct, current_price_cents, ceiling_price_cents, quantity, currency, updated_at FROM investment_assets ORDER BY id")
+        .prepare("SELECT id, portfolio, name, ticker, status, target_pct, current_price_cents, average_price_cents, ceiling_price_cents, quantity, currency, updated_at FROM investment_assets ORDER BY id")
         .map_err(|e| e.to_string())?;
     let investment_assets = inv_stmt
         .query_map([], |row| {
@@ -561,10 +562,11 @@ fn collect_backup_payload(conn: &rusqlite::Connection) -> Result<BackupPayload, 
                 status: row.get(4)?,
                 target_pct: row.get(5)?,
                 current_price_cents: row.get(6)?,
-                ceiling_price_cents: row.get(7)?,
-                quantity: row.get(8)?,
-                currency: row.get(9)?,
-                updated_at: row.get(10)?,
+                average_price_cents: row.get(7)?,
+                ceiling_price_cents: row.get(8)?,
+                quantity: row.get(9)?,
+                currency: row.get(10)?,
+                updated_at: row.get(11)?,
             })
         })
         .map_err(|e| e.to_string())?
@@ -702,9 +704,9 @@ pub fn import_encrypted_backup(
 
     for r in &payload.recurring_expenses {
         tx.execute(
-            "INSERT INTO recurring_expenses (description, category, amount_cents, start_month, end_month)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![r.description, r.category, r.amount_cents, r.start_month, r.end_month],
+            "INSERT INTO recurring_expenses (kind, description, category, amount_cents, start_month, end_month)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![r.kind, r.description, r.category, r.amount_cents, r.start_month, r.end_month],
         )
         .map_err(|e| e.to_string())?;
     }
@@ -720,8 +722,8 @@ pub fn import_encrypted_backup(
 
     for a in &payload.investment_assets {
         tx.execute(
-            "INSERT INTO investment_assets (portfolio, name, ticker, status, target_pct, current_price_cents, ceiling_price_cents, quantity, currency)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            "INSERT INTO investment_assets (portfolio, name, ticker, status, target_pct, current_price_cents, average_price_cents, ceiling_price_cents, quantity, currency)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 a.portfolio,
                 a.name,
@@ -729,6 +731,7 @@ pub fn import_encrypted_backup(
                 a.status,
                 a.target_pct,
                 a.current_price_cents,
+                a.average_price_cents,
                 a.ceiling_price_cents,
                 a.quantity,
                 a.currency,

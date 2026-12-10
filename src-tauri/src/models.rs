@@ -32,10 +32,16 @@ pub struct TransactionInput {
     pub payment_method: Option<String>,
 }
 
+fn default_recurring_kind() -> String {
+    "expense".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecurringExpense {
     pub id: i64,
+    #[serde(default = "default_recurring_kind")]
+    pub kind: String, // "expense" | "income"
     pub description: String,
     pub category: String,
     pub amount_cents: i64,
@@ -46,6 +52,8 @@ pub struct RecurringExpense {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecurringExpenseInput {
+    #[serde(default = "default_recurring_kind")]
+    pub kind: String, // "expense" | "income"
     pub description: String,
     pub category: String,
     pub amount_cents: i64,
@@ -256,12 +264,14 @@ impl Default for AppSettings {
 #[serde(rename_all = "camelCase")]
 pub struct InvestmentAsset {
     pub id: i64,
-    pub portfolio: String, // "acoes_valorizacao" | "acoes_dividendos" | "fiis" | "renda_fixa"
+    pub portfolio: String, // "acoes_valorizacao" | "acoes_dividendos" | "fiis" | "renda_fixa" | "cripto"
     pub name: String,
     pub ticker: String,
     pub status: String, // "Comprar" | "Aguardar" | "Evitar"
     pub target_pct: f64, // 0.0..=1.0 (e.g. 0.10 for 10%)
     pub current_price_cents: i64,
+    #[serde(default)]
+    pub average_price_cents: i64,
     pub ceiling_price_cents: Option<i64>,
     pub quantity: f64,
     pub currency: String, // "BRL" | "USD"
@@ -277,9 +287,36 @@ pub struct InvestmentAssetInput {
     pub status: String,
     pub target_pct: f64,
     pub current_price_cents: i64,
+    #[serde(default)]
+    pub average_price_cents: i64,
     pub ceiling_price_cents: Option<i64>,
     pub quantity: f64,
     pub currency: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DividendEvent {
+    pub id: i64,
+    pub ticker: String,
+    pub asset_name: String,
+    pub event_type: String, // "Dividendo" | "JCP" | "Rendimento" | "Outros"
+    pub payment_date: String, // YYYY-MM-DD
+    pub quantity: f64,
+    pub unit_value_cents: i64,
+    pub total_cents: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DividendEventInput {
+    pub ticker: String,
+    pub asset_name: String,
+    pub event_type: String,
+    pub payment_date: String,
+    pub quantity: f64,
+    pub unit_value_cents: i64,
+    pub total_cents: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

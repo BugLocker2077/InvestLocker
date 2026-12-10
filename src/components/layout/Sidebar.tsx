@@ -25,7 +25,7 @@ interface SidebarProps {
 const BUDGET_ITEMS: { id: PageId; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "dashboard", label: "Resumo Mensal", icon: LayoutDashboard },
   { id: "transactions", label: "Lançamentos", icon: ArrowLeftRight },
-  { id: "recurring", label: "Despesas Fixas", icon: Repeat },
+  { id: "recurring", label: "Fixos & Recorrentes", icon: Repeat },
   { id: "installments", label: "Parcelamentos", icon: CreditCard },
   { id: "projection", label: "Projeção Mensal", icon: CalendarClock },
   { id: "goals", label: "Metas & Caixinhas", icon: Target },

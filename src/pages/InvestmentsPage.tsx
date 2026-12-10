@@ -3,7 +3,9 @@ import {
   AlertTriangle,
   ArrowUpDown,
   Calculator,
+  Calendar,
   CheckCircle2,
+  Coins,
   Filter,
   Loader2,
   Pencil,
@@ -11,14 +13,20 @@ import {
   RefreshCw,
   Search,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import {
+  Bar,
+  BarChart,
+  CartesianGrid,
   Cell,
   Pie,
   PieChart,
   ResponsiveContainer,
   Tooltip,
+  XAxis,
+  YAxis,
 } from "recharts";
 import { useContextMenu } from "@/components/ui/ContextMenu";
 import {
@@ -39,6 +47,7 @@ import {
 } from "@/lib/format";
 import type {
   AssetStatus,
+  DividendEvent,
   InvestmentAsset,
   InvestmentAssetInput,
   MarketIndicator,
@@ -58,7 +67,12 @@ interface InvestmentsPageProps {
   onUpdateFixedIncomeTarget: (pct: number) => Promise<void>;
 }
 
-type TabId = "overview" | PortfolioId;
+type TabId = "overview" | PortfolioId | "proventos";
+
+const MONTH_SHORT = [
+  "Jan", "Fev", "Mar", "Abr", "Mai", "Jun",
+  "Jul", "Ago", "Set", "Out", "Nov", "Dez",
+];
 
 const PORTFOLIOS: {
   id: PortfolioId;
@@ -94,6 +108,13 @@ const PORTFOLIOS: {
     shortLabel: "Renda Fixa",
     color: "#f59e0b",
     desc: "Sub-carteira 100% independente de caixa, Tesouro e CDBs",
+  },
+  {
+    id: "cripto",
+    label: "Criptomoedas",
+    shortLabel: "Cripto",
+    color: "#06b6d4",
+    desc: "Sub-carteira 100% independente com cotações ao vivo (Binance / CoinGecko)",
   },
 ];
 
@@ -133,27 +154,104 @@ export function InvestmentsPage({
   const [formStatus, setFormStatus] = useState<AssetStatus>("Comprar");
   const [formTargetPctStr, setFormTargetPctStr] = useState("10");
   const [formPriceStr, setFormPriceStr] = useState("");
+  const [formAvgPriceStr, setFormAvgPriceStr] = useState("");
   const [formCeilingStr, setFormCeilingStr] = useState("");
   const [formQtyStr, setFormQtyStr] = useState("0");
   const [lookingUp, setLookingUp] = useState(false);
   const [lookupStatus, setLookupStatus] = useState<string | null>(null);
   const lastLookedUpRef = useRef<string>("");
 
+  // Dividends / Proventos state
+  const [dividends, setDividends] = useState<DividendEvent[]>([]);
+  const [divYear, setDivYear] = useState<number>(new Date().getFullYear());
+  const [divImportMsg, setDivImportMsg] = useState<string | null>(null);
+  const [divModalOpen, setDivModalOpen] = useState(false);
+  const [divTicker, setDivTicker] = useState("");
+  const [divAssetName, setDivAssetName] = useState("");
+  const [divEventType, setDivEventType] = useState("Dividendo");
+  const [divDate, setDivDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [divQtyStr, setDivQtyStr] = useState("0");
+  const [divTotalStr, setDivTotalStr] = useState("");
+  const b3DivInputRef = useRef<HTMLInputElement>(null);
+
+  const loadDividends = async () => {
+    try {
+      const list = await api.listDividendEvents();
+      setDividends(list);
+    } catch {
+      // ignore in browser preview
+    }
+  };
+
+  useEffect(() => {
+    void loadDividends();
+  }, []);
+
+  const handleImportB3Dividends = async (file: File) => {
+    setDivImportMsg(null);
+    try {
+      const buf = await file.arrayBuffer();
+      let text = new TextDecoder("utf-8", { fatal: false }).decode(buf);
+      if (text.includes("\uFFFD")) {
+        text = new TextDecoder("windows-1252").decode(buf);
+      }
+      const res = await api.importB3DividendsCsv(text);
+      await loadDividends();
+      setDivImportMsg(
+        `Proventos B3 importados: ${res.imported} novo(s), ${res.duplicates} duplicado(s) ignorado(s), ${res.skipped} linha(s) pulada(s).`,
+      );
+    } catch (err) {
+      setDivImportMsg(String(err));
+    }
+  };
+
+  const handleCreateDividend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const totalCents = parseCurrencyToCents(divTotalStr);
+    if (!divTicker.trim() || !divDate || totalCents <= 0) return;
+    const qty = Number.parseFloat(divQtyStr.replace(",", ".")) || 0;
+    const unitValueCents = qty > 0 ? Math.round(totalCents / qty) : totalCents;
+    await api.createDividendEvent({
+      ticker: divTicker.trim().toUpperCase(),
+      assetName: divAssetName.trim() || divTicker.trim().toUpperCase(),
+      eventType: divEventType,
+      paymentDate: divDate,
+      quantity: qty,
+      unitValueCents,
+      totalCents,
+    });
+    await loadDividends();
+    setDivModalOpen(false);
+    setDivTicker("");
+    setDivAssetName("");
+    setDivQtyStr("0");
+    setDivTotalStr("");
+  };
+
+  const handleDeleteDividend = async (id: number) => {
+    await api.deleteDividendEvent(id);
+    await loadDividends();
+  };
+
   const runTickerLookup = async (rawTicker: string) => {
     const clean = rawTicker.trim().toUpperCase();
-    if (clean.length < 3 || formPortfolio === "renda_fixa") return;
+    if (clean.length < 2 || formPortfolio === "renda_fixa") return;
     setLookingUp(true);
     setLookupStatus(null);
     try {
-      const res = await api.lookupTicker(clean);
-      lastLookedUpRef.current = clean;
+      const res = await api.lookupTicker(clean, formPortfolio);
+      lastLookedUpRef.current = `${formPortfolio}:${clean}`;
       setFormName(res.name);
       if (res.priceCents > 0) {
         setFormPriceStr(centsToInputString(res.priceCents));
       }
       setLookupStatus(`Encontrado: ${res.name}`);
     } catch {
-      setLookupStatus("Ativo não encontrado na B3 — você pode preencher manualmente.");
+      setLookupStatus(
+        formPortfolio === "cripto"
+          ? "Cripto não encontrada na Binance/CoinGecko — você pode preencher manualmente."
+          : "Ativo não encontrado na B3 — você pode preencher manualmente.",
+      );
     } finally {
       setLookingUp(false);
     }
@@ -162,9 +260,10 @@ export function InvestmentsPage({
   useEffect(() => {
     if (!modalOpen || editing || formPortfolio === "renda_fixa") return;
     const clean = formTicker.trim().toUpperCase();
-    // Auto-lookup only when it looks like a complete B3 ticker (e.g. BBAS3, KNCR11, B3SA3)
+    const lookupKey = `${formPortfolio}:${clean}`;
     const looksLikeB3Ticker = /^[A-Z0-9]{4,}[0-9]{1,2}F?$/.test(clean);
-    if (!looksLikeB3Ticker || clean === lastLookedUpRef.current) return;
+    const looksLikeCrypto = formPortfolio === "cripto" && /^[A-Z]{2,6}$/.test(clean);
+    if ((!looksLikeB3Ticker && !looksLikeCrypto) || lookupKey === lastLookedUpRef.current) return;
 
     const timer = window.setTimeout(() => {
       runTickerLookup(clean);
@@ -181,21 +280,32 @@ export function InvestmentsPage({
       {
         assets: InvestmentAsset[];
         totalInvestedCents: number;
+        totalCostCents: number;
+        totalProfitCents: number;
+        hasCostBasis: boolean;
         sumTargetPct: number;
         buyTargetSum: number;
       }
     > = {
-      acoes_valorizacao: { assets: [], totalInvestedCents: 0, sumTargetPct: 0, buyTargetSum: 0 },
-      acoes_dividendos: { assets: [], totalInvestedCents: 0, sumTargetPct: 0, buyTargetSum: 0 },
-      fiis: { assets: [], totalInvestedCents: 0, sumTargetPct: 0, buyTargetSum: 0 },
-      renda_fixa: { assets: [], totalInvestedCents: 0, sumTargetPct: 0, buyTargetSum: 0 },
+      acoes_valorizacao: { assets: [], totalInvestedCents: 0, totalCostCents: 0, totalProfitCents: 0, hasCostBasis: false, sumTargetPct: 0, buyTargetSum: 0 },
+      acoes_dividendos: { assets: [], totalInvestedCents: 0, totalCostCents: 0, totalProfitCents: 0, hasCostBasis: false, sumTargetPct: 0, buyTargetSum: 0 },
+      fiis: { assets: [], totalInvestedCents: 0, totalCostCents: 0, totalProfitCents: 0, hasCostBasis: false, sumTargetPct: 0, buyTargetSum: 0 },
+      renda_fixa: { assets: [], totalInvestedCents: 0, totalCostCents: 0, totalProfitCents: 0, hasCostBasis: false, sumTargetPct: 0, buyTargetSum: 0 },
+      cripto: { assets: [], totalInvestedCents: 0, totalCostCents: 0, totalProfitCents: 0, hasCostBasis: false, sumTargetPct: 0, buyTargetSum: 0 },
     };
 
     for (const a of assets) {
       const bucket = byId[a.portfolio];
       if (!bucket) continue;
       bucket.assets.push(a);
-      bucket.totalInvestedCents += Math.round(a.currentPriceCents * a.quantity);
+      const currentVal = Math.round(a.currentPriceCents * a.quantity);
+      bucket.totalInvestedCents += currentVal;
+      if ((a.averagePriceCents ?? 0) > 0 && a.quantity > 0) {
+        const costVal = Math.round((a.averagePriceCents ?? 0) * a.quantity);
+        bucket.totalCostCents += costVal;
+        bucket.totalProfitCents += currentVal - costVal;
+        bucket.hasCostBasis = true;
+      }
       bucket.sumTargetPct += a.targetPct;
       if (a.status === "Comprar") {
         bucket.buyTargetSum += a.targetPct;
@@ -234,6 +344,7 @@ export function InvestmentsPage({
     setFormStatus("Comprar");
     setFormTargetPctStr("10");
     setFormPriceStr("");
+    setFormAvgPriceStr("");
     setFormCeilingStr("");
     setFormQtyStr("0");
     setLookupStatus(null);
@@ -249,6 +360,11 @@ export function InvestmentsPage({
     setFormStatus(asset.status);
     setFormTargetPctStr((asset.targetPct * 100).toFixed(2).replace(/\.00$/, ""));
     setFormPriceStr(centsToInputString(asset.currentPriceCents));
+    setFormAvgPriceStr(
+      (asset.averagePriceCents ?? 0) > 0
+        ? centsToInputString(asset.averagePriceCents ?? 0)
+        : "",
+    );
     setFormCeilingStr(
       asset.ceilingPriceCents != null
         ? centsToInputString(asset.ceilingPriceCents)
@@ -256,7 +372,7 @@ export function InvestmentsPage({
     );
     setFormQtyStr(String(asset.quantity));
     setLookupStatus(null);
-    lastLookedUpRef.current = asset.ticker;
+    lastLookedUpRef.current = `${asset.portfolio}:${asset.ticker}`;
     setModalOpen(true);
   };
 
@@ -265,6 +381,9 @@ export function InvestmentsPage({
     if (!formTicker.trim() || !formName.trim()) return;
     const targetPctNum = Number.parseFloat(formTargetPctStr.replace(",", "."));
     const qtyNum = Number.parseFloat(formQtyStr.replace(",", "."));
+    const avgPriceCents = formAvgPriceStr.trim()
+      ? parseCurrencyToCents(formAvgPriceStr)
+      : 0;
     const ceilingCents = formCeilingStr.trim()
       ? parseCurrencyToCents(formCeilingStr)
       : null;
@@ -276,6 +395,7 @@ export function InvestmentsPage({
       status: formStatus,
       targetPct: Number.isNaN(targetPctNum) ? 0 : Math.max(0, targetPctNum / 100),
       currentPriceCents: parseCurrencyToCents(formPriceStr),
+      averagePriceCents: avgPriceCents > 0 ? avgPriceCents : 0,
       ceilingPriceCents: ceilingCents && ceilingCents > 0 ? ceilingCents : null,
       quantity: Number.isNaN(qtyNum) ? 0 : Math.max(0, qtyNum),
       currency: "BRL",
@@ -296,6 +416,7 @@ export function InvestmentsPage({
       status: nextStatus,
       targetPct: asset.targetPct,
       currentPriceCents: asset.currentPriceCents,
+      averagePriceCents: asset.averagePriceCents ?? 0,
       ceilingPriceCents: asset.ceilingPriceCents,
       quantity: asset.quantity,
       currency: asset.currency,
@@ -417,21 +538,62 @@ export function InvestmentsPage({
               </button>
             );
           })}
+          <button
+            onClick={() => setActiveTab("proventos")}
+            className={cn(
+              "flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
+              activeTab === "proventos"
+                ? "bg-[var(--accent-soft)] text-[var(--accent)]"
+                : "text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]",
+            )}
+          >
+            <Coins className="h-3.5 w-3.5" />
+            Proventos
+            <span className="text-[10px] opacity-70">({dividends.length})</span>
+          </button>
         </div>
 
-        {activeTab !== "overview" && (
+        {activeTab !== "overview" && activeTab !== "proventos" && (
           <Button size="sm" onClick={() => openNewModal(activeTab)}>
             <Plus className="h-3.5 w-3.5" />
             Adicionar Ativo
           </Button>
+        )}
+
+        {activeTab === "proventos" && (
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              ref={b3DivInputRef}
+              type="file"
+              accept=".csv"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void handleImportB3Dividends(f);
+                e.target.value = "";
+              }}
+            />
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => b3DivInputRef.current?.click()}
+            >
+              <Upload className="h-3.5 w-3.5" />
+              Importar Proventos B3 (.csv)
+            </Button>
+            <Button size="sm" onClick={() => setDivModalOpen(true)}>
+              <Plus className="h-3.5 w-3.5" />
+              Lançar Provento
+            </Button>
+          </div>
         )}
       </div>
 
       {/* 4A. OVERVIEW TAB */}
       {activeTab === "overview" && (
         <div className="space-y-4">
-          {/* 4 KPI cards (Executivo Classico style) */}
-          <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {/* 5 KPI cards */}
+          <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
             {PORTFOLIOS.map((p) => {
               const stat = portfolioStats.byId[p.id];
               const pctOfWealth =
@@ -624,7 +786,7 @@ export function InvestmentsPage({
       )}
 
       {/* 4B. SUB-PORTFOLIO TAB */}
-      {activeTab !== "overview" && (() => {
+      {activeTab !== "overview" && activeTab !== "proventos" && (() => {
         const meta = PORTFOLIOS.find((p) => p.id === activeTab)!;
         const stat = portfolioStats.byId[activeTab];
         const baseTotalCents = stat.totalInvestedCents + contributionCents;
@@ -971,7 +1133,12 @@ export function InvestmentsPage({
                               {(effectivePct * 100).toFixed(1).replace(".", ",")}%
                             </td>
                             <td className="font-num whitespace-nowrap px-3.5 py-2.5 text-right text-xs text-[var(--text-primary)]">
-                              {formatCents(asset.currentPriceCents, privacyMode)}
+                              <div>{formatCents(asset.currentPriceCents, privacyMode)}</div>
+                              {(asset.averagePriceCents ?? 0) > 0 && (
+                                <div className="text-[10px] text-[var(--text-muted)]">
+                                  PM: {formatCents(asset.averagePriceCents ?? 0, privacyMode)}
+                                </div>
+                              )}
                             </td>
                             <td className="font-num whitespace-nowrap px-3.5 py-2.5 text-right text-xs">
                               {asset.ceilingPriceCents ? (
@@ -992,7 +1159,28 @@ export function InvestmentsPage({
                               {privacyMode ? "••" : asset.quantity}
                             </td>
                             <td className="font-num whitespace-nowrap px-3.5 py-2.5 text-right text-xs font-medium text-[var(--text-primary)]">
-                              {formatCents(investedCents, privacyMode)}
+                              <div>{formatCents(investedCents, privacyMode)}</div>
+                              {(asset.averagePriceCents ?? 0) > 0 && asset.quantity > 0 && (() => {
+                                const costCents = Math.round(
+                                  (asset.averagePriceCents ?? 0) * asset.quantity,
+                                );
+                                const pnlCents = investedCents - costCents;
+                                const pnlPct = costCents > 0 ? pnlCents / costCents : 0;
+                                return (
+                                  <div
+                                    className="text-[10px] font-semibold"
+                                    style={{
+                                      color:
+                                        pnlCents >= 0 ? "var(--accent)" : "var(--danger)",
+                                    }}
+                                  >
+                                    {pnlCents >= 0 ? "+" : ""}
+                                    {formatCents(pnlCents, privacyMode)} (
+                                    {pnlCents >= 0 ? "+" : ""}
+                                    {formatPercent(pnlPct, privacyMode)})
+                                  </div>
+                                );
+                              })()}
                             </td>
                             <td className="font-num whitespace-nowrap px-3.5 py-2.5 text-right text-xs text-[var(--text-secondary)]">
                               {formatCents(targetValueCents, privacyMode)}
@@ -1056,7 +1244,29 @@ export function InvestmentsPage({
                         </td>
                         <td colSpan={3} />
                         <td className="font-num px-3.5 py-3 text-right text-[var(--text-primary)]">
-                          {formatCents(stat.totalInvestedCents, privacyMode)}
+                          <div>{formatCents(stat.totalInvestedCents, privacyMode)}</div>
+                          {stat.hasCostBasis && (
+                            <div
+                              className="text-[10px] font-semibold"
+                              style={{
+                                color:
+                                  stat.totalProfitCents >= 0
+                                    ? "var(--accent)"
+                                    : "var(--danger)",
+                              }}
+                            >
+                              {stat.totalProfitCents >= 0 ? "+" : ""}
+                              {formatCents(stat.totalProfitCents, privacyMode)} (
+                              {stat.totalProfitCents >= 0 ? "+" : ""}
+                              {formatPercent(
+                                stat.totalCostCents > 0
+                                  ? stat.totalProfitCents / stat.totalCostCents
+                                  : 0,
+                                privacyMode,
+                              )}
+                              )
+                            </div>
+                          )}
                         </td>
                         <td className="font-num px-3.5 py-3 text-right text-[var(--accent)]">
                           {formatCents(baseTotalCents, privacyMode)}
@@ -1067,6 +1277,263 @@ export function InvestmentsPage({
                       </tr>
                     </tfoot>
                   )}
+                </table>
+              </div>
+            </Card>
+          </div>
+        );
+      })()}
+
+      {/* 4C. PROVENTOS / DIVIDENDS TAB */}
+      {activeTab === "proventos" && (() => {
+        const availableYears = Array.from(
+          new Set([
+            new Date().getFullYear(),
+            ...dividends.map((d) => Number.parseInt(d.paymentDate.slice(0, 4), 10)).filter((y) => !Number.isNaN(y)),
+          ]),
+        ).sort((a, b) => b - a);
+
+        const yearEvents = dividends.filter((d) =>
+          d.paymentDate.startsWith(String(divYear)),
+        );
+        const yearTotalCents = yearEvents.reduce((acc, d) => acc + d.totalCents, 0);
+        const allTimeTotalCents = dividends.reduce((acc, d) => acc + d.totalCents, 0);
+
+        const monthlyTotals = Array.from({ length: 12 }, (_, idx) => {
+          const mm = String(idx + 1).padStart(2, "0");
+          const sumCents = yearEvents
+            .filter((d) => d.paymentDate.slice(5, 7) === mm)
+            .reduce((acc, d) => acc + d.totalCents, 0);
+          return {
+            month: MONTH_SHORT[idx],
+            total: sumCents / 100,
+          };
+        });
+
+        const activeMonthsCount = monthlyTotals.filter((m) => m.total > 0).length;
+        const avgMonthlyCents =
+          activeMonthsCount > 0 ? Math.round(yearTotalCents / activeMonthsCount) : 0;
+
+        const byTickerMap = new Map<string, number>();
+        for (const ev of yearEvents) {
+          byTickerMap.set(ev.ticker, (byTickerMap.get(ev.ticker) ?? 0) + ev.totalCents);
+        }
+        const topTickers = Array.from(byTickerMap.entries())
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 8);
+
+        return (
+          <div className="space-y-4">
+            {divImportMsg && (
+              <div className="rounded-xl border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-4 py-2.5 text-xs text-[var(--text-primary)]">
+                {divImportMsg}
+              </div>
+            )}
+
+            {/* 3 KPIs */}
+            <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <Card>
+                <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
+                  <span>Recebido em {divYear}</span>
+                  <Calendar className="h-3.5 w-3.5 text-[var(--accent)]" />
+                </div>
+                <div className="font-num mt-2 text-2xl font-bold text-[var(--accent)]">
+                  {formatCents(yearTotalCents, privacyMode)}
+                </div>
+                <div className="mt-1 text-[11px] text-[var(--text-muted)]">
+                  {yearEvents.length} pagamento(s) no ano
+                </div>
+              </Card>
+
+              <Card>
+                <div className="text-xs text-[var(--text-muted)]">
+                  Média Mensal ({divYear})
+                </div>
+                <div className="font-num mt-2 text-2xl font-bold text-[var(--text-primary)]">
+                  {formatCents(avgMonthlyCents, privacyMode)}
+                </div>
+                <div className="mt-1 text-[11px] text-[var(--text-muted)]">
+                  Baseado em {activeMonthsCount} mês(es) com proventos
+                </div>
+              </Card>
+
+              <Card>
+                <div className="text-xs text-[var(--text-muted)]">
+                  Total Histórico Acumulado
+                </div>
+                <div className="font-num mt-2 text-2xl font-bold text-[var(--text-primary)]">
+                  {formatCents(allTimeTotalCents, privacyMode)}
+                </div>
+                <div className="mt-1 text-[11px] text-[var(--text-muted)]">
+                  {dividends.length} provento(s) registrado(s)
+                </div>
+              </Card>
+            </section>
+
+            {/* Monthly Bar Chart + Top Payers */}
+            <section className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+              <Card className="lg:col-span-8">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                      Calendário Mensal de Proventos
+                    </h2>
+                    <p className="text-xs text-[var(--text-muted)]">
+                      Dividendos, JCP e rendimentos de FIIs recebidos mês a mês
+                    </p>
+                  </div>
+                  <select
+                    value={divYear}
+                    onChange={(e) => setDivYear(Number(e.target.value))}
+                    className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 text-xs font-semibold text-[var(--text-primary)]"
+                  >
+                    {availableYears.map((y) => (
+                      <option key={y} value={y}>
+                        {y}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="h-56 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={monthlyTotals} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" vertical={false} />
+                      <XAxis dataKey="month" tick={{ fill: "var(--text-muted)", fontSize: 11 }} axisLine={false} tickLine={false} />
+                      <YAxis
+                        tick={{ fill: "var(--text-muted)", fontSize: 11 }}
+                        axisLine={false}
+                        tickLine={false}
+                        tickFormatter={(v: number) => (privacyMode ? "••" : `R$${v}`)}
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: "var(--bg-card)",
+                          borderColor: "var(--border-strong)",
+                          borderRadius: "0.625rem",
+                          color: "var(--text-primary)",
+                          fontSize: "12px",
+                        }}
+                        formatter={(val: number) => [
+                          formatCents(Math.round(val * 100), privacyMode),
+                          "Recebido",
+                        ]}
+                      />
+                      <Bar dataKey="total" fill="#10b981" radius={[6, 6, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </Card>
+
+              <Card className="lg:col-span-4">
+                <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                  Maiores Pagadores ({divYear})
+                </h2>
+                <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                  Ranking de ativos por proventos líquidos
+                </p>
+                {topTickers.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-[var(--text-muted)]">
+                    Importe seu CSV de Proventos da Área do Investidor B3 ou lance manualmente.
+                  </div>
+                ) : (
+                  <div className="mt-3 space-y-2">
+                    {topTickers.map(([ticker, cents]) => {
+                      const pct = yearTotalCents > 0 ? cents / yearTotalCents : 0;
+                      return (
+                        <div key={ticker} className="space-y-1">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-num font-bold text-[var(--text-primary)]">
+                              {ticker}
+                            </span>
+                            <span className="font-num font-semibold text-[var(--accent)]">
+                              {formatCents(cents, privacyMode)}
+                            </span>
+                          </div>
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-muted)]">
+                            <div
+                              className="h-full rounded-full bg-[var(--accent)]"
+                              style={{ width: `${Math.max(4, pct * 100)}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </Card>
+            </section>
+
+            {/* Dividends Table */}
+            <Card className="overflow-hidden p-0">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-muted)]/50 text-xs font-semibold text-[var(--text-secondary)]">
+                      <th className="px-4 py-3">Data</th>
+                      <th className="px-4 py-3">Ativo</th>
+                      <th className="px-4 py-3">Tipo</th>
+                      <th className="px-4 py-3 text-right">Qtd</th>
+                      <th className="px-4 py-3 text-right">Valor Unit.</th>
+                      <th className="px-4 py-3 text-right">Total Líquido</th>
+                      <th className="px-4 py-3 text-right">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-subtle)]">
+                    {yearEvents.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={7}
+                          className="px-4 py-10 text-center text-xs text-[var(--text-muted)]"
+                        >
+                          Nenhum provento registrado em {divYear}. Clique em &ldquo;Importar Proventos B3 (.csv)&rdquo; ou &ldquo;Lançar Provento&rdquo;.
+                        </td>
+                      </tr>
+                    ) : (
+                      yearEvents.map((ev) => (
+                        <tr
+                          key={ev.id}
+                          className="transition-colors hover:bg-[var(--bg-card-hover)]"
+                        >
+                          <td className="font-num whitespace-nowrap px-4 py-2.5 text-xs text-[var(--text-secondary)]">
+                            {ev.paymentDate.split("-").reverse().join("/")}
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <div className="font-num text-xs font-bold text-[var(--text-primary)]">
+                              {ev.ticker}
+                            </div>
+                            {ev.assetName && ev.assetName !== ev.ticker && (
+                              <div className="max-w-[200px] truncate text-[11px] text-[var(--text-muted)]">
+                                {ev.assetName}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <Badge tone="positive">{ev.eventType}</Badge>
+                          </td>
+                          <td className="font-num whitespace-nowrap px-4 py-2.5 text-right text-xs text-[var(--text-secondary)]">
+                            {privacyMode ? "••" : ev.quantity}
+                          </td>
+                          <td className="font-num whitespace-nowrap px-4 py-2.5 text-right text-xs text-[var(--text-secondary)]">
+                            {formatCents(ev.unitValueCents, privacyMode)}
+                          </td>
+                          <td className="font-num whitespace-nowrap px-4 py-2.5 text-right text-xs font-bold text-[var(--accent)]">
+                            +{formatCents(ev.totalCents, privacyMode)}
+                          </td>
+                          <td className="px-4 py-2.5 text-right">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7 hover:text-[var(--danger)]"
+                              onClick={() => void handleDeleteDividend(ev.id)}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
                 </table>
               </div>
             </Card>
@@ -1108,7 +1575,11 @@ export function InvestmentsPage({
                     setFormTicker(e.target.value.toUpperCase());
                     setLookupStatus(null);
                   }}
-                  placeholder="Ex: BBAS3, KNCR11, SELIC29"
+                  placeholder={
+                    formPortfolio === "cripto"
+                      ? "Ex: BTC, ETH, SOL, USDT"
+                      : "Ex: BBAS3, KNCR11, SELIC29"
+                  }
                   required
                 />
                 {formPortfolio !== "renda_fixa" && (
@@ -1116,7 +1587,7 @@ export function InvestmentsPage({
                     type="button"
                     variant="secondary"
                     size="icon"
-                    disabled={lookingUp || formTicker.trim().length < 3}
+                    disabled={lookingUp || formTicker.trim().length < 2}
                     onClick={() => runTickerLookup(formTicker)}
                     title="Buscar nome e cotação pelo código"
                   >
@@ -1191,7 +1662,7 @@ export function InvestmentsPage({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-3 gap-3">
             <div>
               <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
                 Preço Atual (R$)
@@ -1205,12 +1676,22 @@ export function InvestmentsPage({
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
-                Preço Teto (R$) — opcional
+                Preço Médio (R$)
+              </label>
+              <Input
+                value={formAvgPriceStr}
+                onChange={(e) => setFormAvgPriceStr(e.target.value)}
+                placeholder="Opcional"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+                Preço Teto (R$)
               </label>
               <Input
                 value={formCeilingStr}
                 onChange={(e) => setFormCeilingStr(e.target.value)}
-                placeholder="Ex: 25,00"
+                placeholder="Opcional"
               />
             </div>
           </div>
@@ -1226,6 +1707,100 @@ export function InvestmentsPage({
             <Button type="submit">
               {editing ? "Salvar alterações" : "Adicionar"}
             </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Manual Dividend Modal */}
+      <Modal
+        open={divModalOpen}
+        title="Lançar Provento Recebido"
+        onClose={() => setDivModalOpen(false)}
+      >
+        <form onSubmit={handleCreateDividend} className="space-y-3.5">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+                Ticker / Código
+              </label>
+              <Input
+                value={divTicker}
+                onChange={(e) => setDivTicker(e.target.value.toUpperCase())}
+                placeholder="Ex: BBAS3, KNCR11"
+                required
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+                Tipo de Provento
+              </label>
+              <Select
+                value={divEventType}
+                onChange={(e) => setDivEventType(e.target.value)}
+              >
+                <option value="Dividendo">Dividendo</option>
+                <option value="JCP">JCP</option>
+                <option value="Rendimento">Rendimento (FII)</option>
+                <option value="Outros">Outros</option>
+              </Select>
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+              Nome do Ativo (opcional)
+            </label>
+            <Input
+              value={divAssetName}
+              onChange={(e) => setDivAssetName(e.target.value)}
+              placeholder="Ex: Banco do Brasil S.A."
+            />
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+                Data Pagamento
+              </label>
+              <Input
+                type="date"
+                value={divDate}
+                onChange={(e) => setDivDate(e.target.value)}
+                required
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+                Qtd Cotas
+              </label>
+              <Input
+                value={divQtyStr}
+                onChange={(e) => setDivQtyStr(e.target.value)}
+                placeholder="0"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
+                Total Líquido (R$)
+              </label>
+              <Input
+                value={divTotalStr}
+                onChange={(e) => setDivTotalStr(e.target.value)}
+                placeholder="0,00"
+                required
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setDivModalOpen(false)}
+            >
+              Cancelar
+            </Button>
+            <Button type="submit">Salvar Provento</Button>
           </div>
         </form>
       </Modal>

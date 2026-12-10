@@ -79,7 +79,7 @@ fn load_all_data(
 
     let mut rec_stmt = conn
         .prepare(
-            "SELECT id, description, category, amount_cents, start_month, end_month
+            "SELECT id, COALESCE(kind, 'expense'), description, category, amount_cents, start_month, end_month
              FROM recurring_expenses ORDER BY id DESC",
         )
         .map_err(|e| e.to_string())?;
@@ -87,11 +87,12 @@ fn load_all_data(
         .query_map([], |row| {
             Ok(RecurringExpense {
                 id: row.get(0)?,
-                description: row.get(1)?,
-                category: row.get(2)?,
-                amount_cents: row.get(3)?,
-                start_month: row.get(4)?,
-                end_month: row.get(5)?,
+                kind: row.get(1)?,
+                description: row.get(2)?,
+                category: row.get(3)?,
+                amount_cents: row.get(4)?,
+                start_month: row.get(5)?,
+                end_month: row.get(6)?,
             })
         })
         .map_err(|e| e.to_string())?
@@ -298,11 +299,17 @@ pub fn create_recurring_expense(
     input: RecurringExpenseInput,
 ) -> Result<RecurringExpense, String> {
     let conn = state.0.lock().map_err(|e| e.to_string())?;
+    let kind = if input.kind == "income" {
+        "income".to_string()
+    } else {
+        "expense".to_string()
+    };
     let end_month = input.end_month.filter(|s| !s.trim().is_empty());
     conn.execute(
-        "INSERT INTO recurring_expenses (description, category, amount_cents, start_month, end_month)
-         VALUES (?1, ?2, ?3, ?4, ?5)",
+        "INSERT INTO recurring_expenses (kind, description, category, amount_cents, start_month, end_month)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         params![
+            kind,
             input.description,
             input.category,
             input.amount_cents,
@@ -314,6 +321,7 @@ pub fn create_recurring_expense(
     let id = conn.last_insert_rowid();
     Ok(RecurringExpense {
         id,
+        kind,
         description: input.description,
         category: input.category,
         amount_cents: input.amount_cents,
@@ -329,12 +337,18 @@ pub fn update_recurring_expense(
     input: RecurringExpenseInput,
 ) -> Result<RecurringExpense, String> {
     let conn = state.0.lock().map_err(|e| e.to_string())?;
+    let kind = if input.kind == "income" {
+        "income".to_string()
+    } else {
+        "expense".to_string()
+    };
     let end_month = input.end_month.filter(|s| !s.trim().is_empty());
     conn.execute(
         "UPDATE recurring_expenses
-         SET description = ?1, category = ?2, amount_cents = ?3, start_month = ?4, end_month = ?5
-         WHERE id = ?6",
+         SET kind = ?1, description = ?2, category = ?3, amount_cents = ?4, start_month = ?5, end_month = ?6
+         WHERE id = ?7",
         params![
+            kind,
             input.description,
             input.category,
             input.amount_cents,
@@ -346,6 +360,7 @@ pub fn update_recurring_expense(
     .map_err(|e| e.to_string())?;
     Ok(RecurringExpense {
         id,
+        kind,
         description: input.description,
         category: input.category,
         amount_cents: input.amount_cents,
@@ -498,15 +513,24 @@ pub fn get_monthly_summary(
                 .unwrap_or(i32::MAX);
 
             if target_idx >= start_idx && target_idx <= end_idx {
-                fixed_expense_cents += rec.amount_cents;
-                *expense_map.entry(rec.category.clone()).or_insert(0) += rec.amount_cents;
+                if rec.kind == "income" {
+                    total_income_cents += rec.amount_cents;
+                    *income_map.entry(rec.category.clone()).or_insert(0) += rec.amount_cents;
+                } else {
+                    fixed_expense_cents += rec.amount_cents;
+                    *expense_map.entry(rec.category.clone()).or_insert(0) += rec.amount_cents;
+                }
             }
 
             if target_idx >= start_idx {
                 let effective_end = target_idx.min(end_idx);
                 let active_months = (effective_end - start_idx + 1) as i64;
                 if active_months > 0 {
-                    overall_expense_cents += active_months * rec.amount_cents;
+                    if rec.kind == "income" {
+                        overall_income_cents += active_months * rec.amount_cents;
+                    } else {
+                        overall_expense_cents += active_months * rec.amount_cents;
+                    }
                 }
             }
         }
@@ -620,7 +644,11 @@ pub fn get_monthly_history(
                     .map(|(ey, em)| ym_to_index(ey, em))
                     .unwrap_or(i32::MAX);
                 if idx >= s_idx && idx <= e_idx {
-                    fixed_cents += rec.amount_cents;
+                    if rec.kind == "income" {
+                        income_cents += rec.amount_cents;
+                    } else {
+                        fixed_cents += rec.amount_cents;
+                    }
                 }
             }
         }

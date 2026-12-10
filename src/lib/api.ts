@@ -2,6 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   AppSettings,
   Category,
+  DividendEvent,
+  DividendEventInput,
   Goal,
   GoalInput,
   Installment,
@@ -312,8 +314,28 @@ export const api = {
           failedTickers: [],
         }),
 
-  lookupTicker: (ticker: string) =>
-    invoke<TickerLookupResult>("lookup_ticker", { ticker }),
+  lookupTicker: (ticker: string, portfolio?: PortfolioId) =>
+    invoke<TickerLookupResult>("lookup_ticker", {
+      ticker,
+      portfolio: portfolio ?? null,
+    }),
+
+  listDividendEvents: () =>
+    isTauriRuntime()
+      ? invoke<DividendEvent[]>("list_dividend_events")
+      : Promise.resolve<DividendEvent[]>([]),
+
+  createDividendEvent: (input: DividendEventInput) =>
+    invoke<DividendEvent>("create_dividend_event", { input }),
+
+  deleteDividendEvent: (id: number) =>
+    invoke<void>("delete_dividend_event", { id }),
+
+  importB3DividendsCsv: (csvContent: string) =>
+    invoke<{ imported: number; duplicates: number; skipped: number }>(
+      "import_b3_dividends_csv",
+      { csvContent },
+    ),
 
   getLockStatus: () =>
     isTauriRuntime()
@@ -359,8 +381,8 @@ export const api = {
     isTauriRuntime()
       ? invoke<UpdateCheckResult>("check_for_updates")
       : Promise.resolve<UpdateCheckResult>({
-          currentVersion: "0.1.2",
-          latestVersion: "0.1.2",
+          currentVersion: "0.2.0",
+          latestVersion: "0.2.0",
           updateAvailable: false,
           releaseUrl: "https://github.com/BugLocker2077/InvestLocker/releases",
           downloadUrl: null,

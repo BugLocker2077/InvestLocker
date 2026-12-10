@@ -135,6 +135,7 @@ export function DashboardPage({
     { id: "acoes_dividendos", name: "Dividendos", color: "#10b981" },
     { id: "fiis", name: "FIIs", color: "#8b5cf6" },
     { id: "renda_fixa", name: "Renda Fixa", color: "#f59e0b" },
+    { id: "cripto", name: "Cripto", color: "#06b6d4" },
   ]
     .map((p) => ({
       ...p,

@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2, TrendingDown, TrendingUp } from "lucide-react";
 import { useContextMenu } from "@/components/ui/ContextMenu";
 import {
   Badge,
   Button,
   Card,
+  cn,
   Input,
   Modal,
   Select,
@@ -43,10 +44,13 @@ export function RecurringPage({
 }: RecurringPageProps) {
   const { openMenu } = useContextMenu();
   const expenseCategories = categories.filter((c) => c.kind === "expense");
+  const incomeCategories = categories.filter((c) => c.kind === "income");
   const currentYM = `${year}-${String(month).padStart(2, "0")}`;
 
+  const [kindFilter, setKindFilter] = useState<"all" | "income" | "expense">("all");
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<RecurringExpense | null>(null);
+  const [kind, setKind] = useState<"expense" | "income">("expense");
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState(expenseCategories[0]?.name ?? "Assinaturas");
   const [amount, setAmount] = useState("");
@@ -59,14 +63,29 @@ export function RecurringPage({
     return true;
   };
 
-  const activeTotalCents = recurrings
-    .filter(isActiveInSelectedMonth)
+  const activeExpenseTotalCents = recurrings
+    .filter((r) => (r.kind ?? "expense") === "expense" && isActiveInSelectedMonth(r))
     .reduce((acc, r) => acc + r.amountCents, 0);
 
-  const openNew = () => {
+  const activeIncomeTotalCents = recurrings
+    .filter((r) => r.kind === "income" && isActiveInSelectedMonth(r))
+    .reduce((acc, r) => acc + r.amountCents, 0);
+
+  const filteredRecurrings = recurrings.filter((r) => {
+    const rKind = r.kind ?? "expense";
+    if (kindFilter === "all") return true;
+    return rKind === kindFilter;
+  });
+
+  const openNew = (initialKind: "expense" | "income") => {
     setEditing(null);
+    setKind(initialKind);
     setDescription("");
-    setCategory(expenseCategories[0]?.name ?? "Assinaturas");
+    setCategory(
+      initialKind === "income"
+        ? (incomeCategories[0]?.name ?? "Salário")
+        : (expenseCategories[0]?.name ?? "Assinaturas"),
+    );
     setAmount("");
     setStartMonth(currentYM);
     setEndMonth("");
@@ -74,7 +93,9 @@ export function RecurringPage({
   };
 
   const openEdit = (rec: RecurringExpense) => {
+    const rKind = rec.kind ?? "expense";
     setEditing(rec);
+    setKind(rKind);
     setDescription(rec.description);
     setCategory(rec.category);
     setAmount(centsToInputString(rec.amountCents));
@@ -83,11 +104,20 @@ export function RecurringPage({
     setModalOpen(true);
   };
 
+  const handleKindChange = (nextKind: "expense" | "income") => {
+    setKind(nextKind);
+    const list = nextKind === "income" ? incomeCategories : expenseCategories;
+    if (!list.some((c) => c.name === category)) {
+      setCategory(list[0]?.name ?? (nextKind === "income" ? "Salário" : "Assinaturas"));
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const amountCents = parseCurrencyToCents(amount);
     if (amountCents <= 0 || !description.trim()) return;
     const payload: RecurringExpenseInput = {
+      kind,
       description: description.trim(),
       category,
       amountCents,
@@ -99,25 +129,84 @@ export function RecurringPage({
     setModalOpen(false);
   };
 
+  const activeCategories = kind === "income" ? incomeCategories : expenseCategories;
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Card className="flex items-center gap-4 py-3">
-          <div>
-            <div className="text-xs text-[var(--text-muted)]">
-              Total Fixo Ativo ({currentYM})
+        <div className="flex flex-wrap items-center gap-3">
+          <Card className="flex items-center gap-3 py-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent)]">
+              <TrendingUp className="h-4 w-4" />
             </div>
-            <div className="font-num text-xl font-bold text-[var(--danger)]">
-              {formatCents(activeTotalCents, privacyMode)}
-              <span className="text-xs font-normal text-[var(--text-muted)]">/mês</span>
+            <div>
+              <div className="text-xs text-[var(--text-muted)]">
+                Receitas Fixas ({currentYM})
+              </div>
+              <div className="font-num text-lg font-bold text-[var(--accent)]">
+                {formatCents(activeIncomeTotalCents, privacyMode)}
+                <span className="text-xs font-normal text-[var(--text-muted)]">/mês</span>
+              </div>
             </div>
-          </div>
-        </Card>
+          </Card>
 
-        <Button size="sm" onClick={openNew}>
-          <Plus className="h-3.5 w-3.5" />
-          Nova Despesa Fixa
-        </Button>
+          <Card className="flex items-center gap-3 py-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--danger-soft)] text-[var(--danger)]">
+              <TrendingDown className="h-4 w-4" />
+            </div>
+            <div>
+              <div className="text-xs text-[var(--text-muted)]">
+                Despesas Fixas ({currentYM})
+              </div>
+              <div className="font-num text-lg font-bold text-[var(--danger)]">
+                {formatCents(activeExpenseTotalCents, privacyMode)}
+                <span className="text-xs font-normal text-[var(--text-muted)]">/mês</span>
+              </div>
+            </div>
+          </Card>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="secondary" size="sm" onClick={() => openNew("income")}>
+            <Plus className="h-3.5 w-3.5 text-[var(--accent)]" />
+            Nova Receita Fixa
+          </Button>
+          <Button size="sm" onClick={() => openNew("expense")}>
+            <Plus className="h-3.5 w-3.5" />
+            Nova Despesa Fixa
+          </Button>
+        </div>
+      </div>
+
+      {/* Filter pills */}
+      <div className="flex items-center gap-1.5">
+        {(
+          [
+            { id: "all", label: `Todos (${recurrings.length})` },
+            {
+              id: "income",
+              label: `Receitas Fixas (${recurrings.filter((r) => r.kind === "income").length})`,
+            },
+            {
+              id: "expense",
+              label: `Despesas Fixas (${recurrings.filter((r) => (r.kind ?? "expense") === "expense").length})`,
+            },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setKindFilter(tab.id)}
+            className={cn(
+              "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
+              kindFilter === tab.id
+                ? "bg-[var(--accent-soft)] text-[var(--accent)]"
+                : "text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]",
+            )}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
 
       <Card className="overflow-hidden p-0">
@@ -125,6 +214,7 @@ export function RecurringPage({
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-muted)]/50 text-xs font-semibold text-[var(--text-secondary)]">
+                <th className="px-4 py-3">Tipo</th>
                 <th className="px-4 py-3">Descrição</th>
                 <th className="px-4 py-3">Categoria</th>
                 <th className="px-4 py-3">Início</th>
@@ -135,18 +225,19 @@ export function RecurringPage({
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-subtle)]">
-              {recurrings.length === 0 ? (
+              {filteredRecurrings.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={7}
+                    colSpan={8}
                     className="px-4 py-10 text-center text-xs text-[var(--text-muted)]"
                   >
-                    Nenhuma despesa fixa cadastrada. Cadastre assinaturas, aluguel, consórcio, etc.
+                    Nenhum lançamento recorrente encontrado. Cadastre seu Salário, Vale Alimentação, Aluguel ou Assinaturas para projetar automaticamente os próximos meses.
                   </td>
                 </tr>
               ) : (
-                recurrings.map((rec) => {
+                filteredRecurrings.map((rec) => {
                   const active = isActiveInSelectedMonth(rec);
+                  const isIncome = rec.kind === "income";
                   return (
                     <tr
                       key={rec.id}
@@ -154,13 +245,13 @@ export function RecurringPage({
                         openMenu(e, [
                           {
                             id: "edit",
-                            label: "Editar despesa fixa",
+                            label: isIncome ? "Editar receita fixa" : "Editar despesa fixa",
                             icon: <Pencil className="h-3.5 w-3.5" />,
                             onClick: () => openEdit(rec),
                           },
                           {
                             id: "delete",
-                            label: "Excluir despesa fixa",
+                            label: isIncome ? "Excluir receita fixa" : "Excluir despesa fixa",
                             icon: <Trash2 className="h-3.5 w-3.5" />,
                             danger: true,
                             dividerBefore: true,
@@ -170,6 +261,11 @@ export function RecurringPage({
                       }
                       className="transition-colors hover:bg-[var(--bg-card-hover)]"
                     >
+                      <td className="px-4 py-2.5">
+                        <Badge tone={isIncome ? "positive" : "negative"}>
+                          {isIncome ? "Receita" : "Despesa"}
+                        </Badge>
+                      </td>
                       <td className="px-4 py-2.5 text-xs font-medium text-[var(--text-primary)]">
                         {rec.description}
                       </td>
@@ -183,11 +279,17 @@ export function RecurringPage({
                         {rec.endMonth || "Contínuo"}
                       </td>
                       <td className="px-4 py-2.5">
-                        <Badge tone={active ? "warning" : "neutral"}>
+                        <Badge tone={active ? (isIncome ? "positive" : "warning") : "neutral"}>
                           {active ? "Ativa" : "Inativa"}
                         </Badge>
                       </td>
-                      <td className="font-num px-4 py-2.5 text-right text-xs font-semibold text-[var(--danger)]">
+                      <td
+                        className={cn(
+                          "font-num px-4 py-2.5 text-right text-xs font-semibold",
+                          isIncome ? "text-[var(--accent)]" : "text-[var(--danger)]",
+                        )}
+                      >
+                        {isIncome ? "+" : "-"}
                         {formatCents(rec.amountCents, privacyMode)}
                       </td>
                       <td className="px-4 py-2.5 text-right">
@@ -221,10 +323,45 @@ export function RecurringPage({
 
       <Modal
         open={modalOpen}
-        title={editing ? "Editar Despesa Fixa" : "Nova Despesa Fixa"}
+        title={
+          editing
+            ? kind === "income"
+              ? "Editar Receita Fixa"
+              : "Editar Despesa Fixa"
+            : kind === "income"
+              ? "Nova Receita Fixa"
+              : "Nova Despesa Fixa"
+        }
         onClose={() => setModalOpen(false)}
       >
         <form onSubmit={handleSubmit} className="space-y-3.5">
+          <div className="grid grid-cols-2 gap-2 rounded-lg bg-[var(--bg-muted)]/60 p-1">
+            <button
+              type="button"
+              onClick={() => handleKindChange("income")}
+              className={cn(
+                "rounded-md py-1.5 text-xs font-semibold transition-colors cursor-pointer",
+                kind === "income"
+                  ? "bg-[var(--accent-soft)] text-[var(--accent)]"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]",
+              )}
+            >
+              Receita Fixa
+            </button>
+            <button
+              type="button"
+              onClick={() => handleKindChange("expense")}
+              className={cn(
+                "rounded-md py-1.5 text-xs font-semibold transition-colors cursor-pointer",
+                kind === "expense"
+                  ? "bg-[var(--danger-soft)] text-[var(--danger)]"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]",
+              )}
+            >
+              Despesa Fixa
+            </button>
+          </div>
+
           <div>
             <label className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">
               Descrição
@@ -232,7 +369,11 @@ export function RecurringPage({
             <Input
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Ex: Spotify, Aluguel, Consórcio..."
+              placeholder={
+                kind === "income"
+                  ? "Ex: Salário, Vale Alimentação, Aluguel recebido..."
+                  : "Ex: Spotify, Aluguel, Internet, Consórcio..."
+              }
               required
             />
           </div>
@@ -246,7 +387,7 @@ export function RecurringPage({
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
               >
-                {expenseCategories.map((c) => (
+                {activeCategories.map((c) => (
                   <option key={c.id} value={c.name}>
                     {c.name}
                   </option>

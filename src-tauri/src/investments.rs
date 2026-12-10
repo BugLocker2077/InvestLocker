@@ -5,9 +5,14 @@ use tauri::State;
 
 use crate::db::DbState;
 use crate::models::{
-    AppSettings, InvestmentAsset, InvestmentAssetInput, MarketIndicator, MarketRefreshResult,
-    TickerLookupResult,
+    AppSettings, DividendEvent, DividendEventInput, InvestmentAsset, InvestmentAssetInput,
+    MarketIndicator, MarketRefreshResult, TickerLookupResult,
 };
+
+#[derive(Debug, Deserialize)]
+struct BinancePriceResponse {
+    price: String,
+}
 
 #[derive(Debug, Deserialize)]
 struct BcbEntry {
@@ -68,7 +73,7 @@ pub fn list_investment_assets(
     if let Some(p) = portfolio {
         let mut stmt = conn
             .prepare(
-                "SELECT id, portfolio, name, ticker, status, target_pct, current_price_cents, ceiling_price_cents, quantity, currency, updated_at
+                "SELECT id, portfolio, name, ticker, status, target_pct, current_price_cents, average_price_cents, ceiling_price_cents, quantity, currency, updated_at
                  FROM investment_assets WHERE portfolio = ?1 ORDER BY target_pct DESC, ticker ASC",
             )
             .map_err(|e| e.to_string())?;
@@ -81,7 +86,7 @@ pub fn list_investment_assets(
     } else {
         let mut stmt = conn
             .prepare(
-                "SELECT id, portfolio, name, ticker, status, target_pct, current_price_cents, ceiling_price_cents, quantity, currency, updated_at
+                "SELECT id, portfolio, name, ticker, status, target_pct, current_price_cents, average_price_cents, ceiling_price_cents, quantity, currency, updated_at
                  FROM investment_assets ORDER BY portfolio ASC, target_pct DESC, ticker ASC",
             )
             .map_err(|e| e.to_string())?;
@@ -105,10 +110,11 @@ fn map_asset_row(row: &rusqlite::Row) -> rusqlite::Result<InvestmentAsset> {
         status: row.get(4)?,
         target_pct: row.get(5)?,
         current_price_cents: row.get(6)?,
-        ceiling_price_cents: row.get(7)?,
-        quantity: row.get(8)?,
-        currency: row.get(9)?,
-        updated_at: row.get(10)?,
+        average_price_cents: row.get(7)?,
+        ceiling_price_cents: row.get(8)?,
+        quantity: row.get(9)?,
+        currency: row.get(10)?,
+        updated_at: row.get(11)?,
     })
 }
 
@@ -123,8 +129,8 @@ pub fn create_investment_asset(
     let currency = input.currency.unwrap_or_else(|| "BRL".to_string());
 
     conn.execute(
-        "INSERT INTO investment_assets (portfolio, name, ticker, status, target_pct, current_price_cents, ceiling_price_cents, quantity, currency)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        "INSERT INTO investment_assets (portfolio, name, ticker, status, target_pct, current_price_cents, average_price_cents, ceiling_price_cents, quantity, currency)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
             input.portfolio,
             name,
@@ -132,6 +138,7 @@ pub fn create_investment_asset(
             input.status,
             input.target_pct,
             input.current_price_cents,
+            input.average_price_cents,
             input.ceiling_price_cents,
             input.quantity,
             currency,
@@ -141,7 +148,7 @@ pub fn create_investment_asset(
 
     let id = conn.last_insert_rowid();
     conn.query_row(
-        "SELECT id, portfolio, name, ticker, status, target_pct, current_price_cents, ceiling_price_cents, quantity, currency, updated_at
+        "SELECT id, portfolio, name, ticker, status, target_pct, current_price_cents, average_price_cents, ceiling_price_cents, quantity, currency, updated_at
          FROM investment_assets WHERE id = ?1",
         params![id],
         map_asset_row,
@@ -163,9 +170,9 @@ pub fn update_investment_asset(
     conn.execute(
         "UPDATE investment_assets
          SET portfolio = ?1, name = ?2, ticker = ?3, status = ?4, target_pct = ?5,
-             current_price_cents = ?6, ceiling_price_cents = ?7, quantity = ?8, currency = ?9,
-             updated_at = CURRENT_TIMESTAMP
-         WHERE id = ?10",
+             current_price_cents = ?6, average_price_cents = ?7, ceiling_price_cents = ?8,
+             quantity = ?9, currency = ?10, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ?11",
         params![
             input.portfolio,
             name,
@@ -173,6 +180,7 @@ pub fn update_investment_asset(
             input.status,
             input.target_pct,
             input.current_price_cents,
+            input.average_price_cents,
             input.ceiling_price_cents,
             input.quantity,
             currency,
@@ -182,7 +190,7 @@ pub fn update_investment_asset(
     .map_err(|e| e.to_string())?;
 
     conn.query_row(
-        "SELECT id, portfolio, name, ticker, status, target_pct, current_price_cents, ceiling_price_cents, quantity, currency, updated_at
+        "SELECT id, portfolio, name, ticker, status, target_pct, current_price_cents, average_price_cents, ceiling_price_cents, quantity, currency, updated_at
          FROM investment_assets WHERE id = ?1",
         params![id],
         map_asset_row,
@@ -353,14 +361,114 @@ async fn fetch_brapi_price(
         .ok_or_else(|| format!("brapi sem preço para {}", ticker))
 }
 
+fn crypto_metadata(symbol: &str) -> Option<(&'static str, &'static str)> {
+    match symbol.to_uppercase().as_str() {
+        "BTC" => Some(("Bitcoin", "bitcoin")),
+        "ETH" => Some(("Ethereum", "ethereum")),
+        "SOL" => Some(("Solana", "solana")),
+        "USDT" => Some(("Tether USD", "tether")),
+        "USDC" => Some(("USD Coin", "usd-coin")),
+        "BNB" => Some(("BNB", "binancecoin")),
+        "ADA" => Some(("Cardano", "cardano")),
+        "XRP" => Some(("XRP", "ripple")),
+        "DOGE" => Some(("Dogecoin", "dogecoin")),
+        "LINK" => Some(("Chainlink", "chainlink")),
+        "POL" | "MATIC" => Some(("Polygon (POL)", "polygon-ecosystem-token")),
+        "AVAX" => Some(("Avalanche", "avalanche-2")),
+        "DOT" => Some(("Polkadot", "polkadot")),
+        "LTC" => Some(("Litecoin", "litecoin")),
+        "SUI" => Some(("Sui", "sui")),
+        "TON" => Some(("Toncoin", "the-open-network")),
+        "NEAR" => Some(("NEAR Protocol", "near")),
+        "ARB" => Some(("Arbitrum", "arbitrum")),
+        "OP" => Some(("Optimism", "optimism")),
+        "AAVE" => Some(("Aave", "aave")),
+        _ => None,
+    }
+}
+
+async fn fetch_binance_pair(client: &reqwest::Client, pair: &str) -> Result<f64, String> {
+    let url = format!("https://api.binance.com/api/v3/ticker/price?symbol={}", pair);
+    let resp = client.get(&url).send().await.map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("Binance HTTP {}", resp.status()));
+    }
+    let parsed: BinancePriceResponse = resp.json().await.map_err(|e| e.to_string())?;
+    parsed.price.parse::<f64>().map_err(|e| e.to_string())
+}
+
+async fn fetch_coingecko_brl(client: &reqwest::Client, cg_id: &str) -> Result<f64, String> {
+    let url = format!(
+        "https://api.coingecko.com/api/v3/simple/price?ids={}&vs_currencies=brl",
+        cg_id
+    );
+    let resp = client.get(&url).send().await.map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("CoinGecko HTTP {}", resp.status()));
+    }
+    let val: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    val.get(cg_id)
+        .and_then(|v| v.get("brl"))
+        .and_then(|v| v.as_f64())
+        .ok_or_else(|| format!("CoinGecko sem preço BRL para {}", cg_id))
+}
+
+async fn fetch_crypto_price_brl(
+    client: &reqwest::Client,
+    symbol: &str,
+    usd_brl: Option<f64>,
+) -> Result<f64, String> {
+    let clean = symbol.trim().to_uppercase();
+    // 1) Try direct Binance BRL pair (e.g. BTCBRL, ETHBRL, SOLBRL, USDTBRL)
+    if let Ok(p) = fetch_binance_pair(client, &format!("{}BRL", clean)).await {
+        if p > 0.0 {
+            return Ok(p);
+        }
+    }
+
+    // 2) For USD stablecoins, fallback to USD/BRL
+    if clean == "USDT" || clean == "USDC" {
+        if let Some(usd) = usd_brl {
+            if usd > 0.0 {
+                return Ok(usd);
+            }
+        }
+    }
+
+    // 3) Try Binance USDT pair * USD/BRL
+    if let Ok(usdt_price) = fetch_binance_pair(client, &format!("{}USDT", clean)).await {
+        if usdt_price > 0.0 {
+            let rate = match usd_brl {
+                Some(r) if r > 0.0 => r,
+                _ => fetch_binance_pair(client, "USDTBRL")
+                    .await
+                    .or_else(|_| Err("sem USD/BRL".to_string()))?,
+            };
+            return Ok(usdt_price * rate);
+        }
+    }
+
+    // 4) CoinGecko public fallback
+    if let Some((_, cg_id)) = crypto_metadata(&clean) {
+        if let Ok(p) = fetch_coingecko_brl(client, cg_id).await {
+            if p > 0.0 {
+                return Ok(p);
+            }
+        }
+    }
+
+    Err(format!("Cotação cripto não encontrada para {}", clean))
+}
+
 #[tauri::command]
 pub async fn lookup_ticker(
     state: State<'_, DbState>,
     ticker: String,
+    portfolio: Option<String>,
 ) -> Result<TickerLookupResult, String> {
     let clean = ticker.trim().to_uppercase();
-    if clean.len() < 3 {
-        return Err("Digite pelo menos 3 caracteres do código".to_string());
+    if clean.len() < 2 {
+        return Err("Digite pelo menos 2 caracteres do código".to_string());
     }
 
     let brapi_token = {
@@ -381,6 +489,22 @@ pub async fn lookup_ticker(
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) InvestLocker/0.2")
         .build()
         .map_err(|e| e.to_string())?;
+
+    let is_crypto = portfolio.as_deref() == Some("cripto") || crypto_metadata(&clean).is_some();
+    if is_crypto {
+        let usd = fetch_yahoo_price(&client, "USDBRL=X").await.ok();
+        if let Ok(brl_price) = fetch_crypto_price_brl(&client, &clean, usd).await {
+            let display_name = crypto_metadata(&clean)
+                .map(|(n, _)| n.to_string())
+                .unwrap_or_else(|| format!("Cripto {}", clean));
+            return Ok(TickerLookupResult {
+                ticker: clean,
+                name: display_name,
+                price_cents: (brl_price * 100.0).round() as i64,
+                currency: "BRL".to_string(),
+            });
+        }
+    }
 
     if !brapi_token.trim().is_empty() {
         if let Ok(q) = fetch_brapi_quote(&client, &clean, &brapi_token).await {
@@ -450,12 +574,12 @@ pub async fn refresh_market_data(state: State<'_, DbState>) -> Result<MarketRefr
 
         let mut stmt = conn
             .prepare(
-                "SELECT DISTINCT ticker FROM investment_assets
+                "SELECT DISTINCT portfolio, ticker FROM investment_assets
                  WHERE portfolio != 'renda_fixa' AND UPPER(ticker) != 'R.FIXA' AND TRIM(ticker) != ''",
             )
             .map_err(|e| e.to_string())?;
-        let tickers: Vec<String> = stmt
-            .query_map([], |row| row.get(0))
+        let tickers: Vec<(String, String)> = stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
             .map_err(|e| e.to_string())?
             .filter_map(|r| r.ok())
             .collect();
@@ -475,35 +599,42 @@ pub async fn refresh_market_data(state: State<'_, DbState>) -> Result<MarketRefr
     let ipca_res = fetch_bcb_latest(&client, 433).await;
     let igpm_res = fetch_bcb_latest(&client, 189).await;
     let usd_res = fetch_yahoo_price(&client, "USDBRL=X").await;
+    let usd_opt = usd_res.as_ref().ok().copied();
 
-    // 3. Fetch B3 tickers
-    let mut price_updates: Vec<(String, i64)> = Vec::new();
+    // 3. Fetch B3 & Crypto tickers
+    let mut price_updates: Vec<(String, String, i64)> = Vec::new();
     let mut updated_tickers: Vec<String> = Vec::new();
     let mut failed_tickers: Vec<String> = Vec::new();
 
-    for ticker in tickers_to_fetch {
+    for (portfolio, ticker) in tickers_to_fetch {
         let mut price_opt: Option<f64> = None;
 
-        if !brapi_token.trim().is_empty() {
-            if let Ok(p) = fetch_brapi_price(&client, &ticker, &brapi_token).await {
+        if portfolio == "cripto" {
+            if let Ok(p) = fetch_crypto_price_brl(&client, &ticker, usd_opt).await {
                 price_opt = Some(p);
             }
-        }
+        } else {
+            if !brapi_token.trim().is_empty() {
+                if let Ok(p) = fetch_brapi_price(&client, &ticker, &brapi_token).await {
+                    price_opt = Some(p);
+                }
+            }
 
-        if price_opt.is_none() {
-            let yahoo_symbol = if ticker.ends_with(".SA") {
-                ticker.clone()
-            } else {
-                format!("{}.SA", ticker)
-            };
-            if let Ok(p) = fetch_yahoo_price(&client, &yahoo_symbol).await {
-                price_opt = Some(p);
+            if price_opt.is_none() {
+                let yahoo_symbol = if ticker.ends_with(".SA") {
+                    ticker.clone()
+                } else {
+                    format!("{}.SA", ticker)
+                };
+                if let Ok(p) = fetch_yahoo_price(&client, &yahoo_symbol).await {
+                    price_opt = Some(p);
+                }
             }
         }
 
         if let Some(p) = price_opt {
             if p > 0.0 {
-                price_updates.push((ticker.clone(), (p * 100.0).round() as i64));
+                price_updates.push((portfolio, ticker.clone(), (p * 100.0).round() as i64));
                 updated_tickers.push(ticker);
                 continue;
             }
@@ -549,12 +680,12 @@ pub async fn refresh_market_data(state: State<'_, DbState>) -> Result<MarketRefr
             );
         }
 
-        for (ticker, cents) in price_updates {
+        for (portfolio, ticker, cents) in price_updates {
             let _ = conn.execute(
                 "UPDATE investment_assets
                  SET current_price_cents = ?1, updated_at = CURRENT_TIMESTAMP
-                 WHERE UPPER(ticker) = UPPER(?2) AND portfolio != 'renda_fixa'",
-                params![cents, ticker],
+                 WHERE UPPER(ticker) = UPPER(?2) AND portfolio = ?3",
+                params![cents, ticker, portfolio],
             );
         }
 
@@ -566,4 +697,90 @@ pub async fn refresh_market_data(state: State<'_, DbState>) -> Result<MarketRefr
         updated_tickers,
         failed_tickers,
     })
+}
+
+/* =========================================================
+   DIVIDEND EVENTS CRUD
+   ========================================================= */
+
+#[tauri::command]
+pub fn list_dividend_events(state: State<DbState>) -> Result<Vec<DividendEvent>, String> {
+    let conn = state.0.lock().map_err(|e| e.to_string())?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, ticker, asset_name, event_type, payment_date, quantity, unit_value_cents, total_cents
+             FROM dividend_events
+             ORDER BY payment_date DESC, id DESC",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok(DividendEvent {
+                id: row.get(0)?,
+                ticker: row.get(1)?,
+                asset_name: row.get(2)?,
+                event_type: row.get(3)?,
+                payment_date: row.get(4)?,
+                quantity: row.get(5)?,
+                unit_value_cents: row.get(6)?,
+                total_cents: row.get(7)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+
+    let mut events = Vec::new();
+    for r in rows {
+        events.push(r.map_err(|e| e.to_string())?);
+    }
+    Ok(events)
+}
+
+#[tauri::command]
+pub fn create_dividend_event(
+    state: State<DbState>,
+    input: DividendEventInput,
+) -> Result<DividendEvent, String> {
+    let conn = state.0.lock().map_err(|e| e.to_string())?;
+    let ticker = input.ticker.trim().to_uppercase();
+    let asset_name = input.asset_name.trim().to_string();
+    let event_type = if input.event_type.trim().is_empty() {
+        "Dividendo".to_string()
+    } else {
+        input.event_type.trim().to_string()
+    };
+
+    conn.execute(
+        "INSERT INTO dividend_events (ticker, asset_name, event_type, payment_date, quantity, unit_value_cents, total_cents)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            ticker,
+            asset_name,
+            event_type,
+            input.payment_date,
+            input.quantity,
+            input.unit_value_cents,
+            input.total_cents,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+
+    let id = conn.last_insert_rowid();
+    Ok(DividendEvent {
+        id,
+        ticker,
+        asset_name,
+        event_type,
+        payment_date: input.payment_date,
+        quantity: input.quantity,
+        unit_value_cents: input.unit_value_cents,
+        total_cents: input.total_cents,
+    })
+}
+
+#[tauri::command]
+pub fn delete_dividend_event(state: State<DbState>, id: i64) -> Result<(), String> {
+    let conn = state.0.lock().map_err(|e| e.to_string())?;
+    conn.execute("DELETE FROM dividend_events WHERE id = ?1", params![id])
+        .map_err(|e| e.to_string())?;
+    Ok(())
 }

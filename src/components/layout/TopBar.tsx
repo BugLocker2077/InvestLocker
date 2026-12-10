@@ -28,8 +28,8 @@ const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = {
     subtitle: "Receitas e despesas avulsas registradas",
   },
   recurring: {
-    title: "Despesas Fixas / Recorrentes",
-    subtitle: "Assinaturas e custos mensais contínuos",
+    title: "Fixos & Recorrentes",
+    subtitle: "Receitas e despesas mensais automáticas na projeção",
   },
   installments: {
     title: "Parcelamentos & Empréstimos",
@@ -45,7 +45,7 @@ const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = {
   },
   investments: {
     title: "Carteira & Investimentos",
-    subtitle: "4 sub-carteiras independentes, rebalanceamento e simulador de aporte",
+    subtitle: "5 sub-carteiras independentes (incl. Cripto), preço médio, proventos e simulador",
   },
   guide: {
     title: "Como Usar & Tour Interativo",
